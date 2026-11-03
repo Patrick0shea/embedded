@@ -1,0 +1,4 @@
+* Embedded Systems Project
+
+** Documentation
+[[file:docs/ise/student-guide.md][Student Guide]]
