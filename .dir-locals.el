@@ -1,0 +1,5 @@
+((nil . ((projectile-project-compilation-cmd . "idf.py build")
+         (projectile-project-run-cmd . "idf.py flash monitor")
+         (projectile-project-test-cmd . "idf.py build")
+         (compile-command . "idf.py build")
+         (esp/port . "/dev/ttyUSB0"))))

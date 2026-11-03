@@ -1,4 +1,5 @@
 * Embedded Systems Project
 
 ** Documentation
+[[https://learn.ul.ie/d2l/le/lessons/91714/lessons/1447338][Embedded Slides]]
 [[file:docs/ise/student-guide.org][Student Guide]]
