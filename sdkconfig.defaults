@@ -1,0 +1,6 @@
+# Default project configuration, applied on first build (and whenever
+# sdkconfig is regenerated). Values here are merged into sdkconfig; edit
+# the full menu interactively with `idf.py menuconfig`.
+
+# Target chip. Override with `idf.py set-target esp32s3` etc.
+CONFIG_IDF_TARGET="esp32"

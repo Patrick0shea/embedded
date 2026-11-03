@@ -1,0 +1,9 @@
+# ESP-IDF / CMake build artifacts
+build/
+sdkconfig
+sdkconfig.old
+
+# Editor / tooling
+*.swp
+.cache/
+compile_commands.json
