@@ -20,7 +20,14 @@
       devShells = forAll (pkgs: {
         default = pkgs.mkShell {
           packages = with pkgs; [
-            esp-idf-full       # toolchain + ESP-IDF + idf.py + esptool
+            # ESP-IDF pinned to 6.1.1 to match the toolchain used elsewhere.
+            # tools.nix fetches the Xtensa/clang toolchains straight from this
+            # tag's tools/tools.json, so they track the version automatically.
+            (esp-idf-full.override {
+              rev = "v6.1.1";
+              sha256 = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+            })
+            qemu-esp32         # `idf.py qemu` support, so no separate ~/esp install needed
             clang-tools        # clangd for Emacs LSP
             minicom
             git
