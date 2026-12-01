@@ -25,7 +25,7 @@
             # tag's tools/tools.json, so they track the version automatically.
             (esp-idf-full.override {
               rev = "v6.1.1";
-              sha256 = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+              sha256 = "sha256-TpTA8UIAo3aWSkRosozrOepQF6lka2x5/z8NfnHF8Rc=";
             })
             qemu-esp32         # `idf.py qemu` support, so no separate ~/esp install needed
             clang-tools        # clangd for Emacs LSP
