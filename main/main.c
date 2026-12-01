@@ -6,7 +6,6 @@
  * or loop forever; here we blink the on-board LED as a minimal skeleton.
  */
 
-#include <stdio.h>
 #include <stdbool.h>
 
 #include "freertos/FreeRTOS.h"

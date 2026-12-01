@@ -7,3 +7,4 @@ sdkconfig.old
 *.swp
 .cache/
 compile_commands.json
+/.direnv/
