@@ -1,0 +1,38 @@
+:PROPERTIES:
+:ID:       1ad17bd7-ab51-4cbc-94d3-b3ad7f07f320
+:END:
+#+title: Requirements
+
+* Project examples
+BMS
+HVAC controller
+Traffic light junction cotnroller
+Motor positionig system
+
+* TODO *Multiple prioritised tasks.*
+** TODO at least three FreeRTOS tasks
+** TODO all FreeRTOS tasks run at different priorities
+** TODO able to explain and justify each priority choice
+* TODO *Interrupt service routines.*
+** TODO At least one ISR (e.g. button, timer, sensor or UART).
+** TODO  ISRs must be kept short.
+** TODO processing deferred to a task using a queue, semaphore or task notification
+** TODO uses the FromISR APIs.
+* TODO *Inter-task communication.*
+** TODO data moves between tasks using queues
+** TODO at least one bi-directional exchange
+* TODO *Real-time control.*
+** TODO system performs real-time data acquisition and control (DAAC)
+** TODO DAAC is kept working correctly at all times, regardless of what the rest of the system is doing
+* TODO *Sensor or actuator interface.*
+** TODO The system must interface to at least one electronic sensor or actuator (e.g. an LED).
+** TODO Sensors can be connected by GPIO, SPI or I2C, or read using the ADC.
+* TODO *External interface.*
+** TODO The device must communicate with an external host (laptop or phone) over USB serial, Bluetooth or WiFi,
+** TODO using a simple protocol your team designs (binary message format, JSON, etc.).
+** TODO The host must be able to display data and send commands (e.g. start, stop, change a setpoint).
+** TODO Real-time control must continue correctly whether or not the host is connected
+** TODO the device should tolerate disconnects and reconnects.
+* TODO *Evidence of timing.*
+** TODO You must show evidence that your system meets its timing requirements
+for example by toggling a GPIO pin and measuring it with a logic analyser or oscilloscope, logging task timing, or showing that control deadlines are still met when a low-priority task is deliberately overloaded.
