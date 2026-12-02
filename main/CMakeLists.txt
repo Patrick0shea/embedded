@@ -7,7 +7,7 @@
 idf_component_register(
     SRCS "main.c"
     INCLUDE_DIRS "."
-    REQUIRES esp_driver_gpio esp_driver_gptimer esp_driver_i2c esp_driver_ledc
+    REQUIRES esp_timer esp_driver_gpio esp_driver_gptimer esp_driver_i2c esp_driver_ledc
 )
 
 # The HAL back-end is selected at build time:

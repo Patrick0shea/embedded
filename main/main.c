@@ -26,6 +26,7 @@
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include "gimbal.h"
 #include "hal.h"
@@ -40,6 +41,7 @@ static QueueHandle_t s_telemetry_q;   /* control -> telemetry   (data out)    */
 /* Interrupt service routines                                             */
 /* ====================================================================== */
 
+#ifndef GIMBAL_SIM
 /* Hardware-timer alarm at CONTROL_HZ. Does nothing but wake the control
  * task — all real work is deferred out of interrupt context. */
 static bool IRAM_ATTR on_control_tick(gptimer_handle_t timer,
@@ -50,6 +52,7 @@ static bool IRAM_ATTR on_control_tick(gptimer_handle_t timer,
     vTaskNotifyGiveFromISR(s_control_task, &hp);
     return hp == pdTRUE;
 }
+#endif
 
 /* Button edge: queues a mode-cycle command and lets the control task
  * apply it. Kept trivial, as an ISR must be. */
@@ -227,6 +230,29 @@ static void host_task(void *arg)
 /* Setup                                                                  */
 /* ====================================================================== */
 
+#ifdef GIMBAL_SIM
+/* Under QEMU the emulated CPU is slow enough that the timer ISR can run
+ * more than one period late; by then the auto-reloaded gptimer counter has
+ * already passed the next alarm, and QEMU never fires it again — the loop
+ * silently stops after a few ticks. esp_timer re-arms late alarms in
+ * software, so the sim build ticks from it instead. (On hardware the ISR
+ * latency is microseconds, so the board build keeps the gptimer ISR.) */
+static void on_control_tick_sim(void *arg)
+{
+    xTaskNotifyGive(s_control_task);   /* runs in the esp_timer task */
+}
+
+static void start_control_timer(void)
+{
+    const esp_timer_create_args_t args = {
+        .callback = on_control_tick_sim,
+        .name     = "control",
+    };
+    esp_timer_handle_t timer;
+    ESP_ERROR_CHECK(esp_timer_create(&args, &timer));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(timer, 1000000 / CONTROL_HZ));
+}
+#else
 static void start_control_timer(void)
 {
     gptimer_handle_t timer;
@@ -249,6 +275,7 @@ static void start_control_timer(void)
     ESP_ERROR_CHECK(gptimer_enable(timer));
     ESP_ERROR_CHECK(gptimer_start(timer));
 }
+#endif
 
 static void configure_gpio(void)
 {
