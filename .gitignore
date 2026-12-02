@@ -8,3 +8,9 @@ sdkconfig.old
 .cache/
 compile_commands.json
 /.direnv/
+
+# Simulation
+build-sim/
+sim/build/
+sim_out/
+__pycache__/

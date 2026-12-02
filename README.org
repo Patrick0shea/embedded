@@ -1,8 +1,26 @@
 * Embedded Systems Project
 
-ESP32 project for [[https://learn.ul.ie/d2l/le/lessons/91714/units/1445601][embedded systems module]].
+ESP32 project for [[https://learn.ul.ie/d2l/le/lessons/91714/units/1445601][embedded systems module]]: firmware for an ELEGOO Smart Robot
+Car V4.0 driven by a Firebeetle-ESP32, plus a simulation used to prove the
+plan is physically possible before the car is rewired.
 
-See [[file:docs/cs4447-project-spec.org][verbatim markdown for the project spec]].
+See [[file:docs/cs4447-project-spec.org][verbatim markdown for the project spec]]. The earlier 2-axis gimbal
+code lives on the =gimbal= branch.
+
+** Layout
+
+| Path                    | What                                                                   |
+|-------------------------+------------------------------------------------------------------------|
+| =main/=                   | FreeRTOS firmware: tasks, ISRs, queues ([[file:main/main.c][main.c]]) and the HAL ([[file:main/hal.h][hal.h]])     |
+| =main/hal_board.c=        | HAL for the real car (driver set-up; pin numbers are TODO placeholders) |
+| =main/hal_sim.c=          | HAL backed by the simulated car (=CAR_SIM= builds, runs under QEMU)      |
+| =components/car_core/=    | Plain-C control, safety and navigation logic (no ESP-IDF headers)       |
+| =components/car_sim/=     | Plain-C physics: skid-steer car, HC-SR04, gyro, bumper, rooms           |
+| =sim/=                    | Native harness (=make=), QEMU runner, plotting                           |
+
+The same =car_core= and =car_sim= sources compile into the firmware with
+ESP-IDF and natively with gcc, so the fast native sweeps and the QEMU runs
+exercise identical logic.
 
 ** Nix Dev Environment
 
@@ -21,15 +39,36 @@ nix develop
 All of the subsequent commands assume that you are running them in the nix development shell.
 #+end_important
 
-*Build*
+*Build for the real car:*
 
 #+begin_src bash
 idf.py build
 #+end_src
 
-*Build the HAL profile, and monitor on QEMU:*
+*Build the simulated car (=CAR_SIM=) and run it on QEMU:*
+
+Use a separate build directory so the two variants don't overwrite each other.
 
 #+begin_src bash
-idf.py -DGIMBAL_SIM=1 build
-idf.py qemu monitor # use CTRL + ] to stop the emulator
+idf.py -B build-sim -DCAR_SIM=1 build
+idf.py -B build-sim qemu monitor # use CTRL + ] to stop the emulator
+#+end_src
+
+The simulated firmware calibrates the gyro for 2 s, drives a 1 m square and
+then drives at a wall until the safety layer stops it. =SIM[...]= lines are
+ground truth from the simulator, =T ...= lines are the firmware's own
+telemetry. To run it unattended and get a pass/fail verdict:
+
+#+begin_src bash
+python3 sim/run_qemu.py --log sim_out/qemu_square.log
+#+end_src
+
+Console commands (type into the monitor): =stop=, =square <side_m> [speed]=,
+=straight <m> <speed>=, =go <speed>=, =drive <speed> <heading_deg> [rel|abs]=.
+
+*Native simulation (fast, no ESP-IDF needed):*
+
+#+begin_src bash
+make -C sim
+make -C sim square
 #+end_src
