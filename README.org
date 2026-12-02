@@ -1,5 +1,35 @@
 * Embedded Systems Project
 
-** Documentation
-[[https://learn.ul.ie/d2l/le/lessons/91714/lessons/1447338][Embedded Slides]]
-[[file:docs/ise/student-guide.org][Student Guide]]
+ESP32 project for [[https://learn.ul.ie/d2l/le/lessons/91714/units/1445601][embedded systems module]].
+
+See [[file:docs/cs4447-project-spec.org][verbatim markdown for the project spec]].
+
+** Nix Dev Environment
+
+The [[file:flake.nix][nix development shell]] for this project creates your environment.
+Ensure the [[https://nixos.org/download/][nix package manager is instaled]], and flakes are enabled.
+
+Init the nix dev environment with this command:
+
+#+begin_src bash
+nix develop
+#+end_src
+
+** Building
+
+#+begin_important
+All of the subsequent commands assume that you are running them in the nix development shell.
+#+end_important
+
+*Build*
+
+#+begin_src bash
+idf.py build
+#+end_src
+
+*Build the HAL profile, and monitor on QEMU:*
+
+#+begin_src bash
+idf.py -DGIMBAL_SIM=1 build
+idf.py qemu monitor # use CTRL + ] to stop the emulator
+#+end_src
