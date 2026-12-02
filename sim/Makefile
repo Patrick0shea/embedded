@@ -4,6 +4,8 @@
 #
 #   make            build build/carsim
 #   make square     run the phase-1 demo natively
+#   make sweeps     scenarios a-d -> ../sim_out/*.csv (a few seconds)
+#   make plots      sweeps + sim/plot.py -> ../docs/img/*.png
 #   make clean
 
 CC      ?= gcc
@@ -35,12 +37,22 @@ build/obj/harness/%.o: harness/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(INC) -c -o $@ $<
 
+OUT     := ../sim_out
+
 square: $(BIN)
-	./$(BIN) square
+	./$(BIN) run square
+
+sweeps: $(BIN)
+	@mkdir -p $(OUT)
+	./$(BIN) run square --trace $(OUT)/square.csv
+	./$(BIN) sweep all --out $(OUT)
+
+plots: sweeps
+	python3 plot.py
 
 clean:
 	rm -rf build
 
-.PHONY: all clean square
+.PHONY: all clean square sweeps plots
 
 -include $(OBJ:.o=.d)

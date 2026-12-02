@@ -17,7 +17,7 @@ void fw_init(fw_emu_t *f, sim_world_t *w, const car_config_t *cfg)
     f->t_us          = w->t_us;
     f->next_ctl_us   = f->t_us;
     f->next_range_us = f->t_us;
-    sim_set_pan(w, ranger_pan_deg(&f->ranger));
+    sim_set_pan(w, ranger_target_deg(&f->ranger));
 }
 
 void fw_send(fw_emu_t *f, const nav_cmd_t *cmd, int64_t deliver_at_us)
@@ -34,9 +34,11 @@ static void ranging(fw_emu_t *f)
 {
     const car_config_t *c = &f->app.cfg;
 
+    f->us_fired = false;
     if (!f->range_busy && f->t_us >= f->next_range_us) {
         f->next_range_us += (int64_t)(c->ranging_period_s * 1e6f + 0.5f);
         const uint32_t echo = sim_ultrasonic(f->w, &f->last_us);
+        f->us_fired   = true;
         f->range_busy = true;
         if (echo == 0 || (float)echo * 1e-6f > c->echo_timeout_s) {
             /* ignored trigger or pulse longer than we wait: timeout */
@@ -52,8 +54,8 @@ static void ranging(fw_emu_t *f)
         f->range_busy = false;
         if (f->range_qn < 4)                       /* xQueueSend, no wait */
             f->range_q[f->range_qn++] = f->range_result;
-        ranger_advance(&f->ranger);
-        sim_set_pan(f->w, ranger_pan_deg(&f->ranger));
+        ranger_advance(&f->ranger, f->t_us);
+        sim_set_pan(f->w, ranger_target_deg(&f->ranger));
     }
 }
 

@@ -126,6 +126,8 @@
               extraPythonPackages = ps: let p = idf6Py ps; in [
                 ps.packaging ps.construct
                 p.rich-click p.esp-idf-sbom p.idf-drivers-gdb
+                # not needed by IDF: sim/plot.py draws the feasibility figures
+                ps.matplotlib ps.numpy
               ];
             })
             qemu-esp32         # `idf.py qemu` support, so no separate ~/esp install needed

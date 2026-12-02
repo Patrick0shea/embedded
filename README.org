@@ -54,21 +54,47 @@ idf.py -B build-sim -DCAR_SIM=1 build
 idf.py -B build-sim qemu monitor # use CTRL + ] to stop the emulator
 #+end_src
 
-The simulated firmware calibrates the gyro for 2 s, drives a 1 m square and
-then drives at a wall until the safety layer stops it. =SIM[...]= lines are
-ground truth from the simulator, =T ...= lines are the firmware's own
-telemetry. To run it unattended and get a pass/fail verdict:
+The simulated firmware calibrates the gyro for 2 s, then runs a scenario
+(default: drive a 1 m square, then drive at a wall until the safety layer
+stops it). =SIM[...]= lines are ground truth from the simulator, =T ...=
+lines are the firmware's own telemetry. To run unattended and get a
+pass/fail verdict:
 
 #+begin_src bash
 python3 sim/run_qemu.py --log sim_out/qemu_square.log
+python3 sim/run_qemu.py --scenario "estop v=0.6 brake=1.5"
+sim/qemu_scenarios.sh            # one case of every scenario -> sim_out/qemu_summary.txt
 #+end_src
+
+A default scenario can also be baked in at build time with
+=-DSIM_SCENARIO="blind case=wall off=60 sweep=1"=. QEMU does not run in real
+time, so it only checks behaviour; the numbers come from the native harness.
 
 Console commands (type into the monitor): =stop=, =square <side_m> [speed]=,
 =straight <m> <speed>=, =go <speed>=, =drive <speed> <heading_deg> [rel|abs]=.
 
-*Native simulation (fast, no ESP-IDF needed):*
+** Native simulation and feasibility sweeps
+
+The native harness (=sim/=) runs the same =car_core= logic and =car_sim=
+physics with gcc on a deterministic 1 ms clock that mirrors the firmware's
+task schedule; thousands of runs take seconds. No ESP-IDF needed.
 
 #+begin_src bash
-make -C sim
-make -C sim square
+make -C sim                                     # build sim/build/carsim
+sim/build/carsim run estop v=0.7 brake=1 belief=2   # one run, same verdict line as QEMU
+make -C sim sweeps                              # scenarios a-d -> sim_out/*.csv
+make -C sim plots                               # sweeps + sim/plot.py -> docs/img/*.png
 #+end_src
+
+| Scenario   | Question                                          | Key spec parameters                 |
+|------------+---------------------------------------------------+-------------------------------------|
+| =estop=    | a. stop >= 5 cm short of a wall?                   | =v=, =brake=, =belief=, =sweep=         |
+| =blind=    | b. corners, angled walls, chair legs              | =case=, =off=, =ahead=, =sweep=, =v=    |
+| =straight= | c. 3 m straight: no gyro / gyro / gyro + calibration | =gyro=0/1/2=, =mm=, =bias=, =v=       |
+| =linkloss= | d. travel after the commands stop                 | =v=, =rate=, =brake=                  |
+
+Outputs (git-ignored): =sim_out/<scenario>_summary.csv= with one row per run,
+and =sim_out/<scenario>/*.csv= time-series traces (first seed of each
+configuration; =carsim sweep all --traces all= for every run). The figures in
+[[file:docs/img][docs/img]] are generated from these by =sim/plot.py= (matplotlib is in the
+nix shell).

@@ -49,6 +49,7 @@ typedef struct {
     range_reading_t range_q[4];
     int             range_qn;
     sim_us_info_t   last_us;         /* ground truth of the last shot      */
+    bool            us_fired;        /* a shot was fired in the last tick  */
 
     /* commands in flight (unsorted; delivered when at_us <= now) */
     fw_pending_cmd_t cmdq[FW_CMDQ_LEN];
