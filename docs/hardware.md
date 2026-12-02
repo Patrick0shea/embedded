@@ -1,0 +1,247 @@
+# Hardware check: FireBeetle ESP32 in the ELEGOO Smart Robot Car V4.0
+
+**Question:** will the FireBeetle ESP32 (DFRobot DFR0478) work with the ELEGOO
+Smart Robot Car V4.0 we have, in place of the car's Arduino UNO?
+
+**Short answer: yes, with some wiring care.** The FireBeetle takes the UNO's
+place and connects to the car's shield (the board stacked on the UNO) with
+jumper wires. You will need:
+
+- about 15 female-to-female jumper wires;
+- two resistors (1 kΩ and 2 kΩ) for the ultrasonic echo signal;
+- a Schottky diode (e.g. 1N5817) and a 470 µF capacitor for power;
+- two microswitches for the bumpers (the kit has none).
+
+No soldering on the shield is needed. Three things could still stop it working.
+Each one can be checked with a multimeter or the self-test *before* anything is
+damaged:
+
+1. **5 V signals into the ESP32.** ESP32 pins are 3.3 V parts and are not
+   5 V tolerant (absolute max 3.6 V).
+   - The ultrasonic echo is a 5 V signal: it **must** go through a divider.
+   - The gyro's I2C lines might be pulled up to 5 V on the shield: measure
+     them first.
+2. **3.3 V signals into 5 V parts.** These work for most of the car. The one
+   unknown is the motor direction lines (see below). Self-test 6 shows it
+   straight away.
+3. **Power dips.** Motor and servo current can brown-out the ESP32. A diode,
+   a capacitor and a common ground fix this. The self-test reports a
+   brown-out reset if one happens.
+
+Everything about the car below comes from ELEGOO's own V4.0 firmware (pin map and
+driver code). Everything about the FireBeetle comes from DFRobot's DFR0478
+datasheet. See [Sources](#sources).
+
+## What is on the car
+
+| Part | Chip | UNO pin | Signal | OK at 3.3 V? |
+|---|---|---|---|---|
+| Motor driver, right PWM / dir | TB6612FNG *or* DRV8835 | D5 / D7 | in | yes¹ |
+| Motor driver, left PWM / dir | ″ | D6 / D8 | in | yes¹ |
+| Motor driver standby | TB6612FNG only | D3 | in | yes |
+| Ultrasonic TRIG | HC-SR04 type | D13 | in | usually² |
+| Ultrasonic ECHO | ″ | D12 | **5 V out** | **no: needs a divider** |
+| Pan servo (Z axis) | SG90 | D10 | in, 500–2400 µs | usually² |
+| Gyro | MPU6050 *or* QMI8658C | A4 SDA / A5 SCL | I2C, open drain | **measure pull-ups** |
+| Battery sense | divider ≈ 1/8.3 | A3 | ≈ 1.0 V at 8.4 V | yes |
+| Tilt servo, RGB LED, IR receiver, line sensors, button | – | D11, D4, D9, A0–A2, D2 | – | not used |
+| Power | 2× 18650 (7.4–8.4 V) → 5 V on the shield | 5V, GND | – | – |
+
+¹ TB6612FNG logic inputs count anything above about 2 V as high, so 3.3 V is
+fine. The shield drives each motor with only **one** direction pin, so it must
+make the second H-bridge input itself, probably with an inverter. If that
+inverter is a 5 V CMOS logic chip, it may need about 3.5 V to see a "high". The
+symptom: a side that turns only one way. Self-test 6 catches it. The fix is a
+small level-shifter board on the two direction lines.
+
+² The trigger and servo signal are read by 5 V parts that normally accept
+3.3 V. If one doesn't respond, the same level shifter fixes it.
+
+**Board revisions.** ELEGOO shipped the V4.0 shield with different chips when
+some were out of stock:
+
+- motor driver: TB6612FNG or DRV8835;
+- gyro: MPU6050 or QMI8658C.
+
+The firmware handles all of these. The gyro is detected at start-up, and both
+motor drivers are driven the same way. The chip names are printed on the board.
+
+## FireBeetle pins: what to use and what to avoid
+
+DFR0478 label → ESP32 GPIO (from the DFRobot datasheet):
+
+| Label | GPIO | Use? |
+|---|---|---|
+| D0 / D1 (RX/TX) | 3 / 1 | **No**: USB serial console (host link, logs) |
+| D2, D3, D4 | 25, 26, 27 | yes |
+| **D5, D6** | **9, 10** | **No: wired to the flash chip; using them crashes the board** |
+| D7 | 13 | yes |
+| D8 | 5 | avoid: boot strapping pin |
+| D9 | 2 | avoid: strapping pin + on-board LED |
+| IO0 | 0 | avoid: boot button / strapping |
+| A0, A1, A2, A3 | 36, 39, 34, 35 | **inputs only**, no pull-ups (fine for echo, battery) |
+| A4 | 15 | avoid: strapping pin |
+| SCK, MOSI, MISO | 18, 23, 19 | yes |
+| SDA, SCL | 21, 22 | yes (I2C) |
+| BCLK | 14 | avoid: outputs a signal at boot |
+| MCLK | 12 | **avoid: strapping pin that sets the flash voltage; can stop it booting** |
+| DO, DI, LRCK | 4, 16, 17 | yes |
+
+That leaves enough clean pins for everything the car needs.
+
+## Wiring
+
+Take the UNO out. The shield's header pins that used to go into the UNO
+are now free; push the female ends of the jumper leads onto them.
+
+| Signal | Shield (old UNO pin) | FireBeetle pin | GPIO | Notes |
+|---|---|---|---|---|
+| Left PWM | D6 | D2 | 25 | |
+| Right PWM | D5 | D3 | 26 | |
+| Left direction | D8 | D4 | 27 | HIGH = forward |
+| Right direction | D7 | D7 | 13 | HIGH = forward |
+| Motor standby | D3 | LRCK | 17 | held HIGH (TB6612 only; harmless on DRV8835) |
+| Ultrasonic TRIG | D13 | DI | 16 | |
+| Ultrasonic ECHO | D12 | A2 | 34 | **through the divider below** |
+| Pan servo | D10 | DO | 4 | |
+| Gyro SDA | A4 / SDA | SDA | 21 | check pull-ups first |
+| Gyro SCL | A5 / SCL | SCL | 22 | check pull-ups first |
+| Battery sense | A3 | A3 | 35 | ≈ 1 V, safe |
+| Left bumper switch | – | SCK | 18 | other side of the switch to GND |
+| Right bumper switch | – | MISO | 19 | other side of the switch to GND |
+| Scope / timing pin | – | MOSI | 23 | for the timing evidence |
+| 5 V | 5V | VCC | – | through a Schottky diode, see Power |
+| Ground | GND | GND | – | **must** be connected |
+
+This is exactly what `main/hal_board.c` uses.
+
+### Echo divider (required)
+
+```
+shield D12 (ECHO, 5 V) ──[ 1 kΩ ]──┬── FireBeetle A2 (GPIO 34)
+                                   │
+                                [ 2 kΩ ]
+                                   │
+                                  GND
+```
+
+5 V × 2/3 ≈ 3.3 V. Any 1:2 pair works: 10 k/20 k, or 2.2 k/3.3 k (3.0 V).
+
+### I2C pull-ups (measure first)
+
+With the car switched on, the UNO removed and the FireBeetle *not* connected,
+measure SDA and SCL to GND:
+
+- **about 3.3 V or less:** fine, wire them straight across;
+- **about 5 V:** the shield pulls them up to 5 V. Don't connect them
+  directly. Put a 4-channel I2C level-shifter board (BSS138 type, 3.3 V side /
+  5 V side) between the FireBeetle and the shield. It can also carry the two
+  motor direction lines if those turn out to need it.
+
+## Power
+
+The 2S battery feeds the shield, which makes 5 V for the logic, the sensors
+and the servo. The UNO used to draw its power from there; now the FireBeetle
+will.
+
+- **5 V to the FireBeetle's VCC pin, through a Schottky diode** (anode on the
+  shield, band towards the FireBeetle). DFRobot rates the FireBeetle input at
+  3.3–5 V. The diode stops the car's 5 V and the laptop's USB 5 V from
+  fighting when the USB cable is plugged in. Don't plug a LiPo into the
+  FireBeetle as well (DFRobot says to leave the battery input unused if VCC
+  powers the board).
+- **Common ground** between the FireBeetle and the shield, always.
+- **470 µF electrolytic + 100 nF** across VCC and GND near the FireBeetle.
+  Motor starts and servo moves pull the 5 V rail down, and Wi-Fi transmit
+  bursts add up to about 0.5 A on the 3.3 V side.
+- Still seeing brown-outs (the self-test reports the reset reason)? Give the
+  servo its own 5 V supply, or lower the motor PWM rate of change.
+- **On the bench:** USB alone can power the FireBeetle, as long as GND goes to
+  the car and the car's battery is on for the motors. The diode keeps this
+  safe.
+
+## Measure before connecting
+
+With the car switched on, the UNO removed and nothing else attached:
+
+| Measure (to GND) | Expect | If not |
+|---|---|---|
+| Shield 5V pin | 4.8–5.2 V | charge or check the battery and switch |
+| SDA, SCL | ≤ 3.3 V | ≈ 5 V → level shifter (see above) |
+| A3 | ≈ battery voltage ÷ 8.3 (0.9–1.0 V) | > 3.3 V → do **not** connect to A3 |
+| D12 (echo), idle | 0 V | – |
+
+## Bring-up with the self-test
+
+The self-test firmware checks one part at a time over the USB console. It then
+measures the numbers the simulation needs. It doesn't crash if a part is
+missing, so you can wire things up gradually.
+
+```bash
+idf.py -B build-st -DCAR_SELFTEST=1 build flash monitor
+```
+
+| Step | Wire up | Self-test | What it proves |
+|---|---|---|---|
+| 1 | FireBeetle on USB only | `1` | board, firmware and console work; reports "no gyro" |
+| 2 | + GND, 5 V (diode), SDA/SCL, A3 | `1`, `2` | gyro found, bias and noise; battery voltage; no brown-out |
+| 3 | + TRIG, ECHO (divider) | `3` | ranging works, ≥ 27/30 valid, spread ≤ 3 cm |
+| 4 | + servo | `4` | servo moves; +45° points **left** |
+| 5 | + bumper switches | `5` | both switches read and interrupt |
+| 6 | + motor lines, **wheels in the air** | `6` | each side spins both ways (the 3.3 V direction question) |
+| 7 | car on the floor | `7` | commanded left turn reads positive on the gyro |
+| 8 | facing a wall 1.8–3 m away | `8` | top speed, motor lag, braking |
+| 9 | 1 m clear | `9` | effective track width, left/right mismatch |
+
+Steps 8 and 9 print a line like this:
+
+```
+SIM PARAMS: v_max=0.696 tau=0.134 brake_decel=2.43 track_eff=0.191 mismatch=+0.100
+```
+
+Run each one three times and average. Put the values into
+`sim_params_default()` (the simulated car) and `car_config_default()` (what
+the firmware believes), then rerun `make -C sim plots`. This replaces the spec
+values with your car's real ones.
+
+**How the self-test was checked.** It was run unattended against the
+simulated car under QEMU (`python3 sim/run_qemu.py --build build-simst`). It
+recovered the simulator's true values:
+
+| | Measured | True |
+|---|---|---|
+| Effective track width | 0.191 m | 0.19 m |
+| Left/right mismatch | +10.0 % | +10 % |
+| Top speed | 0.696 m/s | 0.70 m/s |
+| Stopping distance | 0.101 m | about 0.10 m |
+
+The motor lag reads 0.23 s against a true 0.15 s under QEMU, because the
+emulator's loop timing isn't real time. The same procedure run natively
+against the same physics gives 0.134 s. So expect lag and braking figures to
+be good to about ±20%, which is why each measurement is repeated.
+
+## Plan B: keep the UNO as an I/O board
+
+If the level shifting turns out to be painful, the UNO can stay on the shield
+and take motor and sensor commands from the FireBeetle over a serial link.
+That needs only one divider, on the UNO's TX line. It is **not recommended**:
+
+- the project spec wants the real-time control on the FireBeetle;
+- every emergency stop would then wait on a serial round trip.
+
+## Not verified here
+
+- **Which chips your shield has.** Read the chip names on the board. The
+  firmware handles both versions either way.
+- **The shield's internals.** ELEGOO's code doesn't show the regulator
+  current rating, how the second direction input is made, or where the I2C
+  pull-ups go. The measurements and self-tests above cover each of these.
+- **The camera module** (ESP32-WROVER on the V4.0): out of scope here. It can
+  stay powered from the shield and talk to the laptop over its own Wi-Fi.
+
+## Sources
+
+- ELEGOO V4.0 firmware, pin map and drivers: [elegooofficial/ELEGOO-Smart-Robot-Car-Kit-V4.0-New](https://github.com/elegooofficial/ELEGOO-Smart-Robot-Car-Kit-V4.0-New) (`README.md`, `DeviceDriverSet.h/.cpp`, `MotionControl.cpp`)
+- ELEGOO note on TB6612/QMI8658C board variants: [wiki.elegoo.com, Read Me First](https://wiki.elegoo.com/Robots&Kits/ReadMeFirst)
+- FireBeetle ESP32 pins and power: [DFRobot DFR0478 wiki](https://wiki.dfrobot.com/FireBeetle_ESP32_IOT_Microcontroller(V3.0)__Supports_Wi-Fi_&_Bluetooth__SKU__DFR0478) and its [datasheet](https://dfimg.dfrobot.com/wiki/19339/DFR0478_firebeetle-esp32-board_datasheet_v1.0.pdf)
+- QMI8658C registers (WHO_AM_I 0x05, CTRL1 0x02, CTRL3 0x04, CTRL7 0x08, GZ 0x3F/0x40, 128 LSB/dps at ±256 dps): [QST QMI8658C datasheet](https://files.waveshare.com/upload/5/5f/QMI8658C.pdf)

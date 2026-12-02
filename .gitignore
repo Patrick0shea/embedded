@@ -11,6 +11,8 @@ compile_commands.json
 
 # Simulation
 build-sim/
+build-st/
+build-simst/
 sim/build/
 sim_out/
 __pycache__/
