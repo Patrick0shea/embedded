@@ -1,225 +1,250 @@
 /*
- * Embedded Systems Project — 2-axis stabilising gimbal.
+ * Embedded Systems Project - ELEGOO Smart Robot Car V4.0 firmware.
  *
- * A hard real-time control loop reads an inertial sensor and drives two
- * servos to keep a platform level, while lower-priority tasks stream
- * telemetry and accept host commands. The same code runs against real
- * hardware or an in-process physics model (see hal.h); the build variant
- * is chosen in CMakeLists.txt.
+ * The tasks here are deliberately thin: all decisions are made by the
+ * plain-C logic in components/car_core (car_app.c, ranger.c), which the
+ * native simulation harness in sim/ also runs unchanged. This file only
+ * moves data between interrupts, queues, that logic and the HAL.
  *
- * Tasks (by priority):
- *   control    highest  200 Hz stabilisation loop, woken by a timer ISR
- *   host       medium   parses commands off the console (commands in)
- *   telemetry  lowest   prints status samples (data out)
+ * Tasks (priority high -> low):
+ *   control    20  100 Hz, woken by the control-timer ISR or the bumper ISR;
+ *                  heading-hold + safety + navigator, drives the motors
+ *   ranging    18  every 60 ms: trigger the HC-SR04, wait for the echo ISR,
+ *                  queue the reading, step the pan servo
+ *   host       10  parses console commands (later: the laptop link)
+ *   telemetry   5  prints status and timing evidence (data out)
+ *   (CAR_SIM adds the simulated world's task inside hal_sim.c.)
  *
- * Inter-task messaging:
- *   command_q    host/button ISR -> control   (commands in)
- *   telemetry_q  control -> telemetry          (status/data out)
+ * Interrupts (all short, IRAM, FromISR APIs only):
+ *   control tick   timer alarm      -> task notify bit to control
+ *   echo edge      GPIO any-edge    -> pulse width by notify to ranging
+ *   bumper         GPIO falling     -> task notify bit to control (instant stop)
+ *
+ * Queues:
+ *   command_q    host -> control          nav_cmd_t       (commands in)
+ *   range_q      ranging -> control       range_reading_t
+ *   telemetry_q  control -> telemetry     telemetry_t     (status out)
  */
 #include <stdio.h>
 #include <string.h>
-#include <math.h>
 
-#include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
-#include "freertos/queue.h"
 #include "driver/gpio.h"
 #include "driver/gptimer.h"
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 
-#include "gimbal.h"
+#include "car_app.h"
+#include "car_config.h"
 #include "hal.h"
+#include "ranger.h"
 
-static const char *TAG = "gimbal";
+#ifdef CAR_SIM
+#include "sim_scenario.h"
+#endif
 
+static const char *TAG = "car";
+
+/* ---- priorities (higher = more urgent) ----------------------------------- */
+#define PRIO_CONTROL   20   /* hard real-time: never starved by anything below */
+#define PRIO_RANGING   18   /* obstacle data feeds the emergency brake         */
+#define PRIO_HOST      10   /* command parsing; tolerates delay                */
+#define PRIO_TELEM      5   /* printing; may lag or drop samples               */
+
+#define SCOPE_GPIO      4   /* TODO: timing-evidence pin, high during control  */
+
+/* control-task notification bits */
+#define NOTIFY_TICK  (1u << 0)
+#define NOTIFY_BUMP  (1u << 1)
+
+/* Control status + timing evidence sent to the telemetry task. */
+typedef struct {
+    car_status_t st;
+    uint32_t exec_max_us;     /* longest control step since the last sample */
+    uint32_t period_max_us;   /* longest gap between control steps          */
+    uint32_t ticks;
+} telemetry_t;
+
+static car_config_t  s_cfg;          /* read-only once the tasks start */
+static car_app_t     s_app;          /* owned by the control task      */
 static TaskHandle_t  s_control_task;
-static QueueHandle_t s_command_q;     /* host/button -> control (commands in) */
-static QueueHandle_t s_telemetry_q;   /* control -> telemetry   (data out)    */
+static TaskHandle_t  s_ranging_task;
+static QueueHandle_t s_command_q;
+static QueueHandle_t s_range_q;
+static QueueHandle_t s_telemetry_q;
+static int64_t       s_echo_rise_us; /* written only by the echo ISR */
 
 /* ====================================================================== */
 /* Interrupt service routines                                             */
 /* ====================================================================== */
 
-#ifndef GIMBAL_SIM
-/* Hardware-timer alarm at CONTROL_HZ. Does nothing but wake the control
- * task — all real work is deferred out of interrupt context. */
+/* Echo pin edge: remember the rising edge, report the width on the
+ * falling edge. Distance maths happens later in the ranging task. */
+static void IRAM_ATTR on_echo_edge(int level, int64_t t_us, void *arg)
+{
+    if (level) {
+        s_echo_rise_us = t_us;
+        return;
+    }
+    const uint32_t width = (uint32_t)(t_us - s_echo_rise_us);
+    BaseType_t hp = pdFALSE;
+    xTaskNotifyFromISR(s_ranging_task, width, eSetValueWithOverwrite, &hp);
+    portYIELD_FROM_ISR(hp);
+}
+
+/* Bumper switch closed: wake the control task now rather than at the next
+ * tick; it reads the switches and brakes. */
+static void IRAM_ATTR on_bumper(void *arg)
+{
+    BaseType_t hp = pdFALSE;
+    xTaskNotifyFromISR(s_control_task, NOTIFY_BUMP, eSetBits, &hp);
+    portYIELD_FROM_ISR(hp);
+}
+
+#ifdef CAR_SIM
+/* Under QEMU a gptimer ISR that runs late misses its auto-reloaded alarm
+ * and never fires again, so the sim build ticks from an esp_timer whose
+ * callback is dispatched from the timer interrupt (still a real ISR). */
+static void IRAM_ATTR on_control_tick(void *arg)
+{
+    BaseType_t hp = pdFALSE;
+    xTaskNotifyFromISR(s_control_task, NOTIFY_TICK, eSetBits, &hp);
+    portYIELD_FROM_ISR(hp);
+}
+#else
 static bool IRAM_ATTR on_control_tick(gptimer_handle_t timer,
                                       const gptimer_alarm_event_data_t *edata,
                                       void *arg)
 {
     BaseType_t hp = pdFALSE;
-    vTaskNotifyGiveFromISR(s_control_task, &hp);
+    xTaskNotifyFromISR(s_control_task, NOTIFY_TICK, eSetBits, &hp);
     return hp == pdTRUE;
 }
 #endif
 
-/* Button edge: queues a mode-cycle command and lets the control task
- * apply it. Kept trivial, as an ISR must be. */
-static void IRAM_ATTR on_button(void *arg)
-{
-    const command_t cmd = { .type = CMD_CYCLE_MODE };
-    BaseType_t hp = pdFALSE;
-    xQueueSendFromISR(s_command_q, &cmd, &hp);
-    portYIELD_FROM_ISR(hp);
-}
-
 /* ====================================================================== */
-/* Control task — hard real-time, highest priority                        */
+/* Control task                                                           */
 /* ====================================================================== */
-
-typedef struct {
-    float angle;      /* fused tilt estimate (deg) */
-    float setpoint;   /* target angle (deg)        */
-    float integ;      /* PID integral accumulator  */
-    float prev_err;   /* for the derivative term   */
-} axis_t;
-
-#define KP         1.2f
-#define KI         0.0f
-#define KD         0.05f
-#define COMP_ALPHA 0.98f   /* complementary filter: trust the gyro short-term */
-
-/* One PID + complementary-filter step for a single axis. Returns the servo
- * angle needed to cancel the measured tilt. */
-static float axis_step(axis_t *a, float acc_angle, float gyro_rate)
-{
-    a->angle = COMP_ALPHA * (a->angle + gyro_rate * CONTROL_DT)
-             + (1.0f - COMP_ALPHA) * acc_angle;
-
-    const float err   = a->setpoint - a->angle;
-    a->integ         += err * CONTROL_DT;
-    const float deriv = (err - a->prev_err) / CONTROL_DT;
-    a->prev_err       = err;
-
-    /* servo moves opposite the tilt to drive it back to the setpoint */
-    float out = -(KP * err + KI * a->integ + KD * deriv);
-    if (out >  SERVO_LIMIT_DEG) out =  SERVO_LIMIT_DEG;
-    if (out < -SERVO_LIMIT_DEG) out = -SERVO_LIMIT_DEG;
-    return out;
-}
-
-static void apply_command(const command_t *c, gimbal_mode_t *mode,
-                          axis_t *pitch, axis_t *roll)
-{
-    switch (c->type) {
-    case CMD_CYCLE_MODE: *mode = (*mode + 1) % GIMBAL_MODE_COUNT; break;
-    case CMD_SET_MODE:   *mode = c->mode;                         break;
-    case CMD_SET_PITCH:  pitch->setpoint = c->value;             break;
-    case CMD_SET_ROLL:   roll->setpoint  = c->value;             break;
-    }
-
-    if (c->type == CMD_CYCLE_MODE || c->type == CMD_SET_MODE) {
-        if (*mode == GIMBAL_LOCK) {            /* hold wherever we are now */
-            pitch->setpoint = pitch->angle;
-            roll->setpoint  = roll->angle;
-        } else if (*mode == GIMBAL_LEVEL) {    /* hold horizontal          */
-            pitch->setpoint = 0.0f;
-            roll->setpoint  = 0.0f;
-        }
-        ESP_LOGI(TAG, "mode -> %d", (int)*mode);
-    }
-}
 
 static void control_task(void *arg)
 {
-    axis_t        pitch = {0}, roll = {0};
-    gimbal_mode_t mode  = GIMBAL_LEVEL;
-    int           telem_div = 0;
+    const int telem_every = (int)(0.2f / s_cfg.control_period_s);   /* 5 Hz */
+    int      telem_div = 0;
+    uint32_t exec_max = 0, period_max = 0, ticks = 0;
+    int64_t  last_start = 0;
 
     for (;;) {
-        /* block until the timer ISR ticks */
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        uint32_t bits = 0;
+        xTaskNotifyWait(0, UINT32_MAX, &bits, portMAX_DELAY);
 
-        gpio_set_level(SCOPE_GPIO, 1);   /* --- timing-evidence pin HIGH --- */
+        gpio_set_level(SCOPE_GPIO, 1);             /* timing evidence: HIGH */
+        const int64_t now = esp_timer_get_time();
+        if (last_start && now - last_start > period_max)
+            period_max = (uint32_t)(now - last_start);
+        last_start = now;
 
-        /* apply any pending commands without blocking */
-        command_t cmd;
-        while (xQueueReceive(s_command_q, &cmd, 0) == pdTRUE)
-            apply_command(&cmd, &mode, &pitch, &roll);
+        range_reading_t r;
+        while (xQueueReceive(s_range_q, &r, 0) == pdTRUE)
+            app_on_range(&s_app, &r, now);
+        nav_cmd_t c;
+        while (xQueueReceive(s_command_q, &c, 0) == pdTRUE)
+            app_on_command(&s_app, &c, now);
 
-        imu_sample_t s;
-        hal_imu_read(&s);
+        const motor_cmd_t out = app_control_step(&s_app, now, hal_gyro_yaw_dps(),
+                                                 hal_bumper_read());
+        hal_motor_set(out.left, out.right);
 
-        const float pc = axis_step(&pitch, s.acc_pitch_deg, s.gyro_pitch_dps);
-        const float rc = axis_step(&roll,  s.acc_roll_deg,  s.gyro_roll_dps);
+        const uint32_t exec = (uint32_t)(esp_timer_get_time() - now);
+        gpio_set_level(SCOPE_GPIO, 0);             /* timing evidence: LOW */
+        if (exec > exec_max)
+            exec_max = exec;
+        ticks++;
 
-        /* FOLLOW: let the setpoint drift slowly toward the measured angle,
-         * so slow pans pass through but fast jitter is still rejected */
-        if (mode == GIMBAL_FOLLOW) {
-            pitch.setpoint += 0.01f * (pitch.angle - pitch.setpoint);
-            roll.setpoint  += 0.01f * (roll.angle  - roll.setpoint);
-        }
-
-        const servo_cmd_t out = { .pitch_deg = pc, .roll_deg = rc };
-        hal_servo_write(&out);
-
-        gpio_set_level(SCOPE_GPIO, 0);   /* --- timing-evidence pin LOW --- */
-
-        /* hand a sample to telemetry ~20x/s; never block the control loop */
-        if (++telem_div >= CONTROL_HZ / 20) {
+        /* hand a sample to telemetry; never block the control loop */
+        if (++telem_div >= telem_every || (bits & NOTIFY_BUMP)) {
             telem_div = 0;
             const telemetry_t t = {
-                .mode            = mode,
-                .pitch_angle_deg = pitch.angle, .roll_angle_deg = roll.angle,
-                .pitch_servo_deg = pc,          .roll_servo_deg = rc,
+                .st = *app_status(&s_app), .exec_max_us = exec_max,
+                .period_max_us = period_max, .ticks = ticks,
             };
-            xQueueSend(s_telemetry_q, &t, 0);   /* drop if full, don't wait */
+            if (xQueueSend(s_telemetry_q, &t, 0) == pdTRUE)
+                exec_max = period_max = 0;
         }
     }
 }
 
 /* ====================================================================== */
-/* Telemetry task — lowest priority (data out)                            */
+/* Ranging task                                                           */
 /* ====================================================================== */
 
-static const char *mode_name(gimbal_mode_t m)
+static void ranging_task(void *arg)
 {
-    switch (m) {
-    case GIMBAL_LEVEL:  return "LEVEL";
-    case GIMBAL_LOCK:   return "LOCK";
-    case GIMBAL_FOLLOW: return "FOLLOW";
-    default:            return "?";
-    }
-}
+    ranger_t rg;
+    ranger_init(&rg, &s_cfg);
+    hal_pan_set_deg(ranger_pan_deg(&rg));
 
-static void telemetry_task(void *arg)
-{
-    telemetry_t t;
+    const TickType_t period = pdMS_TO_TICKS((uint32_t)(s_cfg.ranging_period_s * 1000.0f));
+    const TickType_t wait   = pdMS_TO_TICKS((uint32_t)(s_cfg.echo_timeout_s * 1000.0f));
+    TickType_t last = xTaskGetTickCount();
+
     for (;;) {
-        if (xQueueReceive(s_telemetry_q, &t, portMAX_DELAY) == pdTRUE) {
-            /* integer degrees keep the output free of float-printf config */
-            printf("[%-6s] pitch=%+4d servo=%+4d | roll=%+4d servo=%+4d\n",
-                   mode_name(t.mode),
-                   (int)lroundf(t.pitch_angle_deg), (int)lroundf(t.pitch_servo_deg),
-                   (int)lroundf(t.roll_angle_deg),  (int)lroundf(t.roll_servo_deg));
-        }
+        vTaskDelayUntil(&last, period);
+
+        ulTaskNotifyValueClear(NULL, UINT32_MAX);   /* drop any late echo */
+        xTaskNotifyStateClear(NULL);
+        const int64_t t_trig = esp_timer_get_time();
+        hal_ultrasonic_trigger();
+
+        uint32_t width = 0;
+        if (xTaskNotifyWait(0, UINT32_MAX, &width, wait) != pdTRUE)
+            width = 0;                              /* no echo: timeout */
+
+        const range_reading_t r = ranger_reading(&rg, t_trig, width);
+        xQueueSend(s_range_q, &r, 0);               /* drop if full */
+
+        /* move the servo now: it has a whole period to settle */
+        ranger_advance(&rg);
+        hal_pan_set_deg(ranger_pan_deg(&rg));
     }
 }
 
 /* ====================================================================== */
-/* Host task — parses commands off the console/UART (commands in)         */
+/* Host task - console commands in                                        */
 /* ====================================================================== */
 
 static void host_task(void *arg)
 {
-    char line[64];
+    char     line[96];
+    uint32_t seq = 0;
     for (;;) {
         if (fgets(line, sizeof line, stdin) == NULL) {
-            clearerr(stdin);                 /* no input yet on this console */
+            clearerr(stdin);                        /* no input yet */
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
 
-        command_t cmd;
-        float v;
-        if      (strncmp(line, "level",  5) == 0) cmd = (command_t){ .type = CMD_SET_MODE, .mode = GIMBAL_LEVEL };
-        else if (strncmp(line, "lock",   4) == 0) cmd = (command_t){ .type = CMD_SET_MODE, .mode = GIMBAL_LOCK };
-        else if (strncmp(line, "follow", 6) == 0) cmd = (command_t){ .type = CMD_SET_MODE, .mode = GIMBAL_FOLLOW };
-        else if (sscanf(line, "pitch %f", &v) == 1) cmd = (command_t){ .type = CMD_SET_PITCH, .value = v };
-        else if (sscanf(line, "roll %f",  &v) == 1) cmd = (command_t){ .type = CMD_SET_ROLL,  .value = v };
-        else {
-            printf("commands: level | lock | follow | pitch <deg> | roll <deg>\n");
+        nav_cmd_t cmd = { .seq = ++seq, .t_sent_us = esp_timer_get_time() };
+        float a = 0, b = 0;
+        char  m[8] = "rel";
+        if (strncmp(line, "stop", 4) == 0) {
+            cmd.type = NAV_CMD_STOP;
+        } else if (sscanf(line, "square %f %f", &a, &b) >= 1) {
+            cmd.type = NAV_CMD_MISSION_SQUARE; cmd.value = a; cmd.speed = b > 0 ? b : 0.3f;
+        } else if (sscanf(line, "straight %f %f", &a, &b) == 2) {
+            cmd.type = NAV_CMD_DRIVE_STRAIGHT; cmd.value = a; cmd.speed = b;
+        } else if (sscanf(line, "go %f", &a) == 1) {
+            cmd.type = NAV_CMD_DRIVE_UNTIL_BLOCKED; cmd.speed = a;
+        } else if (sscanf(line, "drive %f %f %7s", &a, &b, m) >= 2) {
+            cmd.type    = NAV_CMD_DRIVE;
+            cmd.speed   = a;
+            cmd.heading = DEG2RAD(b);
+            cmd.mode    = strncmp(m, "abs", 3) == 0 ? HEADING_ABS : HEADING_REL;
+        } else {
+            printf("commands: stop | square <side_m> [speed] | straight <m> <speed>\n"
+                   "          go <speed> | drive <speed> <heading_deg> [rel|abs]\n");
             continue;
         }
         xQueueSend(s_command_q, &cmd, portMAX_DELAY);
@@ -227,88 +252,132 @@ static void host_task(void *arg)
 }
 
 /* ====================================================================== */
-/* Setup                                                                  */
+/* Telemetry task - status out                                            */
 /* ====================================================================== */
 
-#ifdef GIMBAL_SIM
-/* Under QEMU the emulated CPU is slow enough that the timer ISR can run
- * more than one period late; by then the auto-reloaded gptimer counter has
- * already passed the next alarm, and QEMU never fires it again — the loop
- * silently stops after a few ticks. esp_timer re-arms late alarms in
- * software, so the sim build ticks from it instead. (On hardware the ISR
- * latency is microseconds, so the board build keeps the gptimer ISR.) */
-static void on_control_tick_sim(void *arg)
+static const char *reason_name(safety_reason_t r)
 {
-    xTaskNotifyGive(s_control_task);   /* runs in the esp_timer task */
+    static const char *n[] = { "ok", "governed", "EBRAKE", "stale", "BUMPER", "calib" };
+    return (unsigned)r < sizeof n / sizeof n[0] ? n[r] : "?";
 }
+
+static void telemetry_task(void *arg)
+{
+    telemetry_t t;
+    bool reported_done = false;
+    for (;;) {
+        if (xQueueReceive(s_telemetry_q, &t, portMAX_DELAY) != pdTRUE)
+            continue;
+        const car_status_t *s = &t.st;
+        printf("T t=%.2f mode=%d leg=%d v=%.2f/%.2f est=%.2f yaw=%.1f sp=%.1f "
+               "free=%.2f stop=%.2f %s duty=%+.2f/%+.2f ebrk=%lu lat=%.1fms "
+               "exec=%luus per=%luus\n",
+               (double)(s->t_us * 1e-6), s->nav_mode, s->leg,
+               (double)s->v_request, (double)s->v_allowed, (double)s->v_est,
+               (double)RAD2DEG(s->yaw), (double)RAD2DEG(s->yaw_sp),
+               (double)s->free_m, (double)s->stop_m, reason_name(s->reason),
+               (double)s->out.left, (double)s->out.right,
+               (unsigned long)s->ebrakes, (double)(s->max_brake_latency_us / 1000.0f),
+               (unsigned long)t.exec_max_us, (unsigned long)t.period_max_us);
+
+#ifdef CAR_SIM
+        /* verdict for scripted QEMU runs: compare with ground truth */
+        if (s->mission_done && !reported_done) {
+            reported_done = true;
+            float gap = 0.0f;
+            const int coll = hal_sim_report("mission_done", &gap);
+            const bool ok = coll == 0 && gap >= 0.05f;
+            printf("QEMU RESULT: %s (collisions=%d, stopped %.3f m short, "
+                   "ebrakes=%lu, max detect->brake %.1f ms)\n",
+                   ok ? "PASS" : "FAIL", coll, (double)gap,
+                   (unsigned long)s->ebrakes,
+                   (double)(s->max_brake_latency_us / 1000.0f));
+        }
+#else
+        (void)reported_done;
+#endif
+    }
+}
+
+/* ====================================================================== */
+/* Set-up                                                                 */
+/* ====================================================================== */
 
 static void start_control_timer(void)
 {
+    const uint64_t period_us = (uint64_t)(s_cfg.control_period_s * 1e6f);
+#ifdef CAR_SIM
     const esp_timer_create_args_t args = {
-        .callback = on_control_tick_sim,
-        .name     = "control",
+        .callback = on_control_tick, .name = "control",
+        .dispatch_method = ESP_TIMER_ISR,
     };
     esp_timer_handle_t timer;
     ESP_ERROR_CHECK(esp_timer_create(&args, &timer));
-    ESP_ERROR_CHECK(esp_timer_start_periodic(timer, 1000000 / CONTROL_HZ));
-}
+    ESP_ERROR_CHECK(esp_timer_start_periodic(timer, period_us));
 #else
-static void start_control_timer(void)
-{
     gptimer_handle_t timer;
     const gptimer_config_t cfg = {
-        .clk_src       = GPTIMER_CLK_SRC_DEFAULT,
-        .direction     = GPTIMER_COUNT_UP,
-        .resolution_hz = 1000000,                 /* 1 MHz -> 1 us ticks */
+        .clk_src = GPTIMER_CLK_SRC_DEFAULT, .direction = GPTIMER_COUNT_UP,
+        .resolution_hz = 1000000,                  /* 1 us ticks */
     };
     ESP_ERROR_CHECK(gptimer_new_timer(&cfg, &timer));
-
     const gptimer_event_callbacks_t cbs = { .on_alarm = on_control_tick };
     ESP_ERROR_CHECK(gptimer_register_event_callbacks(timer, &cbs, NULL));
-
     const gptimer_alarm_config_t alarm = {
-        .reload_count               = 0,
-        .alarm_count                = 1000000 / CONTROL_HZ,   /* period in us */
+        .reload_count = 0, .alarm_count = period_us,
         .flags.auto_reload_on_alarm = true,
     };
     ESP_ERROR_CHECK(gptimer_set_alarm_action(timer, &alarm));
     ESP_ERROR_CHECK(gptimer_enable(timer));
     ESP_ERROR_CHECK(gptimer_start(timer));
+#endif
+}
+
+#ifdef CAR_SIM
+static nav_cmd_t s_sim_mission;
+
+static void build_world(sim_world_t *w, void *ctx)
+{
+    sim_scenario_square(w, &s_sim_mission);
 }
 #endif
 
-static void configure_gpio(void)
+void app_main(void)
 {
+    car_config_default(&s_cfg);
+    app_init(&s_app, &s_cfg);
+    ESP_LOGI(TAG, "robot car starting: control %.0f Hz, ranging every %.0f ms",
+             (double)(1.0f / s_cfg.control_period_s),
+             (double)(s_cfg.ranging_period_s * 1000.0f));
+
+    s_command_q   = xQueueCreate(16, sizeof(nav_cmd_t));
+    s_range_q     = xQueueCreate(4, sizeof(range_reading_t));
+    s_telemetry_q = xQueueCreate(8, sizeof(telemetry_t));
+
     const gpio_config_t scope = {
-        .pin_bit_mask = 1ULL << SCOPE_GPIO,
-        .mode         = GPIO_MODE_OUTPUT,
+        .pin_bit_mask = 1ULL << SCOPE_GPIO, .mode = GPIO_MODE_OUTPUT,
     };
     ESP_ERROR_CHECK(gpio_config(&scope));
 
-    const gpio_config_t button = {
-        .pin_bit_mask = 1ULL << BUTTON_GPIO,
-        .mode         = GPIO_MODE_INPUT,
-        .pull_up_en   = GPIO_PULLUP_ENABLE,
-        .intr_type    = GPIO_INTR_NEGEDGE,
-    };
-    ESP_ERROR_CHECK(gpio_config(&button));
-    ESP_ERROR_CHECK(gpio_install_isr_service(0));
-    ESP_ERROR_CHECK(gpio_isr_handler_add(BUTTON_GPIO, on_button, NULL));
-}
-
-void app_main(void)
-{
-    ESP_LOGI(TAG, "2-axis gimbal starting (%d Hz control loop)", CONTROL_HZ);
-
-    s_command_q   = xQueueCreate(8, sizeof(command_t));
-    s_telemetry_q = xQueueCreate(8, sizeof(telemetry_t));
-
+#ifdef CAR_SIM
+    hal_sim_setup(build_world, NULL);
+#endif
     hal_init();
-    configure_gpio();
 
     xTaskCreate(control_task,   "control",   4096, NULL, PRIO_CONTROL, &s_control_task);
-    xTaskCreate(telemetry_task, "telemetry", 4096, NULL, PRIO_TELEM,   NULL);
+    xTaskCreate(ranging_task,   "ranging",   3072, NULL, PRIO_RANGING, &s_ranging_task);
     xTaskCreate(host_task,      "host",      4096, NULL, PRIO_HOST,    NULL);
+    xTaskCreate(telemetry_task, "telemetry", 4096, NULL, PRIO_TELEM,   NULL);
 
+    /* ISRs only after the tasks they notify exist */
+    hal_ultrasonic_init(on_echo_edge, NULL);
+    hal_bumper_init(on_bumper, NULL);
     start_control_timer();
+
+#ifdef CAR_SIM
+    /* the demo mission arrives through the normal command queue */
+    s_sim_mission.t_sent_us = esp_timer_get_time();
+    xQueueSend(s_command_q, &s_sim_mission, portMAX_DELAY);
+    ESP_LOGI(TAG, "sim: square mission queued (runs after gyro calibration)");
+#endif
 }

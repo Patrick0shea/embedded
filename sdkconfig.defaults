@@ -4,3 +4,11 @@
 
 # Target chip. Override with `idf.py set-target esp32s3` etc.
 CONFIG_IDF_TARGET="esp32"
+
+# esp_timer callbacks dispatched from the timer interrupt: the CAR_SIM build
+# uses these for the control tick and for the simulated echo/bumper edges,
+# so the firmware's ISR code paths really run in interrupt context.
+CONFIG_ESP_TIMER_SUPPORTS_ISR_DISPATCH_METHOD=y
+
+# gpio_get_level()/gpio_set_level() are called from IRAM ISRs (echo edge).
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
