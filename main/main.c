@@ -43,6 +43,9 @@
 #include "car_config.h"
 #include "hal.h"
 #include "ranger.h"
+#ifdef CAR_SELFTEST
+#include "selftest.h"
+#endif
 
 #ifdef CAR_SIM
 #include "sim_scenario.h"
@@ -56,7 +59,7 @@ static const char *TAG = "car";
 #define PRIO_HOST      10   /* command parsing; tolerates delay                */
 #define PRIO_TELEM      5   /* printing; may lag or drop samples               */
 
-#define SCOPE_GPIO      4   /* TODO: timing-evidence pin, high during control  */
+#define SCOPE_GPIO     23   /* Firebeetle "MOSI" pin: high during control (scope) */
 
 /* control-task notification bits */
 #define NOTIFY_TICK  (1u << 0)
@@ -378,6 +381,16 @@ static void sim_link_task(void *arg)
 void app_main(void)
 {
     car_config_default(&s_cfg);
+#ifdef CAR_SELFTEST
+    /* bench self-test build: no control tasks, just the test menu */
+#ifdef CAR_SIM
+    scn_params_t bench;            /* simulated car facing a wall 2.5 m away */
+    scn_parse("estop", &bench);
+    hal_sim_setup(&bench, &s_cfg);
+#endif
+    hal_init();
+    selftest_run();
+#endif
 #ifdef CAR_SIM
     scn_params_t scn;
     sim_pick_scenario(&scn);

@@ -109,16 +109,23 @@ static void world_task(void *arg)
 
 /* ---- ISR-context edges ----------------------------------------------------- */
 
+/* The edges carry the time the simulated pin actually changed, like a
+ * hardware capture time stamp: QEMU may run these callbacks hundreds of
+ * microseconds late, which would otherwise shorten or stretch the pulse
+ * by several centimetres. The firmware ISR still runs in interrupt
+ * context. */
+static volatile int64_t s_rise_at_us, s_fall_at_us;
+
 static void IRAM_ATTR echo_rise_cb(void *arg)
 {
     if (s_echo_isr)
-        s_echo_isr(1, esp_timer_get_time(), s_echo_arg);
+        s_echo_isr(1, s_rise_at_us, s_echo_arg);
 }
 
 static void IRAM_ATTR echo_fall_cb(void *arg)
 {
     if (s_echo_isr)
-        s_echo_isr(0, esp_timer_get_time(), s_echo_arg);
+        s_echo_isr(0, s_fall_at_us, s_echo_arg);
 }
 
 static void IRAM_ATTR bump_cb(void *arg)
@@ -222,6 +229,9 @@ void hal_ultrasonic_trigger(void)
         return;                        /* module busy: trigger ignored */
     esp_timer_stop(s_rise_timer);
     esp_timer_stop(s_fall_timer);
+    const int64_t now = esp_timer_get_time();
+    s_rise_at_us = now + lat;
+    s_fall_at_us = now + lat + width;
     esp_timer_start_once(s_rise_timer, lat);
     esp_timer_start_once(s_fall_timer, lat + width);
 }
@@ -253,6 +263,16 @@ uint8_t hal_bumper_read(void)
     const uint8_t b = sim_bumper(&s_w);
     unlock();
     return b;
+}
+
+float hal_battery_volts(void)
+{
+    return 7.6f;                /* nominal 2S Li-ion pack */
+}
+
+const char *hal_imu_name(void)
+{
+    return "simulated gyro";
 }
 
 int hal_sim_report(const char *event, float *front_gap)

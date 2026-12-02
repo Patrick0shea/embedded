@@ -9,6 +9,7 @@ to a log file, and stops as soon as the firmware prints its
     python3 sim/run_qemu.py                              # square demo
     python3 sim/run_qemu.py --scenario "estop v=0.6 brake=1.5"
     python3 sim/run_qemu.py --scenario "blind case=wall off=60 sweep=1" --quiet
+    python3 sim/run_qemu.py --build build-simst    # bench self-test vs the sim car
 
 The scenario spec is the same string `carsim run` takes natively; it is
 sent to the firmware's console as "scenario <spec>" when the firmware
@@ -43,6 +44,7 @@ def main() -> int:
         stdin=subprocess.PIPE, text=True, bufsize=1, start_new_session=True,
     )
     verdict = None
+    selftest_fails = None
     deadline = time.monotonic() + args.timeout
     with open(args.log, "w") as log:
         for line in proc.stdout:
@@ -56,6 +58,11 @@ def main() -> int:
                 proc.stdin.flush()
             if line.startswith("QEMU RESULT:"):
                 verdict = "| PASS" in line
+                break
+            if line.startswith("== ") and " FAIL, " in line:
+                selftest_fails = line.split(" FAIL,")[0].split()[-1]
+            if line.startswith("SELFTEST DONE"):        # -DCAR_SELFTEST=1 build
+                verdict = selftest_fails == "0"
                 break
             if time.monotonic() > deadline:
                 print(f"run_qemu: timeout after {args.timeout:.0f} s")

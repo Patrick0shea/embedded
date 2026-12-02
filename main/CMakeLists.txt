@@ -14,7 +14,16 @@ idf_component_register(
     INCLUDE_DIRS "."
     REQUIRES car_core
              esp_timer esp_driver_gpio esp_driver_gptimer esp_driver_i2c esp_driver_ledc
+             esp_adc
 )
+
+# Bench self-test instead of the normal firmware: idf.py -DCAR_SELFTEST=1 build
+# (combine with -DCAR_SIM=1 to run it against the simulated car in QEMU).
+if(CAR_SELFTEST)
+    target_sources(${COMPONENT_LIB} PRIVATE "selftest.c")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE CAR_SELFTEST=1)
+    message(STATUS "car: bench self-test build")
+endif()
 
 # CAR_SIM is only visible in this (second) pass, not in ESP-IDF's early
 # requirements scan, so the HAL source and the car_sim dependency are

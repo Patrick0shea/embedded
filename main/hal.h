@@ -58,6 +58,14 @@ typedef void (*hal_bumper_isr_t)(void *arg);
 void    hal_bumper_init(hal_bumper_isr_t isr, void *arg);
 uint8_t hal_bumper_read(void);   /* HAL_BUMPER_* bit-mask */
 
+/* ---- diagnostics -------------------------------------------------------- */
+/* Battery pack voltage (V), from the shield's divider on the old UNO A3;
+ * NAN if not available. */
+float hal_battery_volts(void);
+
+/* Which gyro was found at start-up, e.g. "MPU6050 @0x68", or "none". */
+const char *hal_imu_name(void);
+
 #ifdef CAR_SIM
 /* ---- simulation only --------------------------------------------------- */
 /* The world, command stream and verdict come from the shared scenario
