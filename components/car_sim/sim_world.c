@@ -464,7 +464,7 @@ sim_hit_t sim_raycast(const sim_world_t *w, float ox, float oy, float ang,
 uint32_t sim_ultrasonic(sim_world_t *w, sim_us_info_t *info)
 {
     const sim_params_t *p = &w->p;
-    sim_us_info_t inf = { .true_m = INFINITY, .meas_m = INFINITY };
+    sim_us_info_t inf = { .true_m = INFINITY, .meas_m = INFINITY, .echo_ob = -1 };
 
     /* the module ignores a trigger while it is still busy */
     if (w->us_triggered &&
@@ -500,13 +500,16 @@ uint32_t sim_ultrasonic(sim_world_t *w, sim_us_info_t *info)
             inf.rays_missed++;
             continue;
         }
-        if (h.dist < best)
+        if (h.dist < best) {
             best = h.dist;
+            inf.echo_ob = h.ob;
+        }
     }
 
     uint32_t echo_us;
     if (best > p->us_max_m) {
-        inf.echo = false;
+        inf.echo    = false;
+        inf.echo_ob = -1;
         echo_us  = NO_ECHO_US;
     } else {
         float d = best + sim_rng_range(&w->rng, -p->us_noise_m, p->us_noise_m);

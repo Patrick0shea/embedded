@@ -59,6 +59,7 @@ typedef struct {
     float true_m;        /* nearest true geometric hit on the beam axis */
     float meas_m;        /* distance the echo encodes (incl. noise)     */
     int   rays_missed;   /* rays that hit something but were dropped    */
+    int   echo_ob;       /* obstacle that produced the echo, -1 if none */
 } sim_us_info_t;
 
 typedef struct {
