@@ -1,16 +1,20 @@
 /*
  * Safety layer: decides how fast the car is *allowed* to go.
  *
- * Inputs every control tick: the latest ultrasonic readings (kept per pan
- * angle in a short obstacle memory, motion-compensated with dead
- * reckoning), the estimated speed, the bumper switches and the age of the
+ * Inputs every control tick: recent ultrasonic echoes (kept as obstacle
+ * points in the dead-reckoning frame, so they stay put as the car moves;
+ * a point is forgotten when a later beam that covers it sees past it, or
+ * after range_memory_s), the estimated speed, the bumper switches and the age of the
  * last remote command. Rules, highest priority first:
  *
  *   bumper       a switch closed -> instant stop, latched until a new command
  *   stale cmd    remote mode and no command for cmd_timeout_s -> stop
  *   e-brake      free distance < d_stop(v) -> brake, latched until stopped
- *                d_stop(v) = v * t_react + v^2 / (2 a) + margin
+ *                d_stop(v) = v * t_react + d_brake(v) + margin
  *                t_react   = forward revisit interval + echo time + control period
+ *                d_brake   = v^2 / (2 a) for a pure deceleration limit; we use
+ *                            the motor model (decel-limited first-order lag),
+ *                            which adds up to v*tau at low speed
  *   governor     cap speed at governor_factor * v_safe(free), where v_safe
  *                is the speed whose d_stop equals the free distance.
  */
@@ -20,28 +24,31 @@
 #include "car_types.h"
 #include "estimator.h"
 
-#define SAFETY_BINS 37            /* pan -90..+90 deg in 5 deg bins */
+#define SAFETY_POINTS      128    /* remembered obstacle points          */
+#define SAFETY_KEEP_M      2.0f   /* ignore echoes further than this     */
+#define SAFETY_CLEAR_TOL_M 0.05f  /* "same range" tolerance               */
+#define SAFETY_CLEAR_CORE  0.6f   /* fraction of the cone that proves
+                                     free space when it sees past a point */
 
+/* One remembered obstacle point, in the dead-reckoning frame. */
 typedef struct {
     bool    valid;
-    bool    echo;
-    int64_t t_us;                 /* trigger time                     */
-    float   dist;                 /* m from the sensor                */
-    float   pan;                  /* rad                              */
-    float   ox, oy, oyaw;         /* dead-reckoned pose at t_us       */
-} range_slot_t;
+    int64_t t_us;                 /* trigger time of the reading      */
+    float   x, y;
+} obs_point_t;
 
 typedef struct {
-    range_slot_t slot[SAFETY_BINS];
+    obs_point_t pt[SAFETY_POINTS];
     bool     ebrake;              /* latched emergency brake          */
     bool     bumped;              /* latched bumper stop              */
     float    free_m;              /* free distance ahead (m)          */
-    int64_t  free_t_us;           /* trigger time of the limiting reading */
+    int64_t  free_t_us;           /* trigger time of the freshest reading
+                                     of the limiting obstacle            */
     float    stop_m;              /* d_stop at the current speed      */
     float    v_allowed;
     safety_reason_t reason;
     uint32_t ebrakes;
-    int64_t  last_latency_us;     /* detect (trigger) -> brake command */
+    int64_t  last_latency_us;     /* that reading's trigger -> brake cmd */
     int64_t  max_latency_us;
 } safety_t;
 
@@ -52,6 +59,9 @@ void  safety_init(safety_t *s);
 void  safety_on_range(safety_t *s, const car_config_t *c,
                       const estimator_t *e, const range_reading_t *r,
                       int64_t now_us);
+
+/* Distance covered from speed v once the motors brake (no reaction time). */
+float safety_brake_distance(const car_config_t *c, float v);
 
 /* Stopping distance for speed v when the nearest obstacle is `free` away. */
 float safety_stop_distance(const car_config_t *c, float v, float free);

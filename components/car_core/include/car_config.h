@@ -18,7 +18,9 @@ typedef struct {
     /* ---- timing ---------------------------------------------------- */
     float control_period_s;   /* control loop period                       */
     float ranging_period_s;   /* HC-SR04 trigger period (>= 60 ms)         */
-    float echo_timeout_s;     /* give up waiting for an echo after this    */
+    float echo_timeout_s;     /* listen window: give up on the echo after
+                                 this (15 ms ~ 2.5 m). Short, so the servo
+                                 has most of the period to move           */
 
     /* ---- vehicle model (beliefs) ------------------------------------- */
     float v_max;              /* speed at duty 1.0 (m/s)                   */
@@ -55,13 +57,21 @@ typedef struct {
     /* ---- pan servo sweep (degrees, + = left) ------------------------- */
     int   sweep_n;            /* 1 = fixed forward                          */
     float sweep_deg[SWEEP_MAX];
+    float servo_rate_dps;     /* believed SG90 slew rate (~600 deg/s)       */
 } car_config_t;
 
 /* Fill in nominal defaults (no sweep, gyro on and calibrated). */
 void car_config_default(car_config_t *c);
 
-/* Enable the standard servo sweep pattern: 0, +30, 0, -30 degrees. */
-void car_config_sweep_on(car_config_t *c);
+/* Select a pan-servo sweep pattern:
+ *   0  fixed forward
+ *   1  0, +30, 0, -30
+ *   2  0, +15, 0, -15
+ *   3  0, +20, 0, -20 */
+void car_config_sweep(car_config_t *c, int pattern);
+
+/* Range the HC-SR04 can report inside the listen window (m). */
+float car_config_listen_range(const car_config_t *c);
 
 /* Reaction time t_react = forward revisit interval + echo flight time for
  * `dist_m` + control period. The forward revisit interval is the longest

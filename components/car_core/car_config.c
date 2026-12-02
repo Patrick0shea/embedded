@@ -14,7 +14,7 @@ void car_config_default(car_config_t *c)
     *c = (car_config_t){
         .control_period_s = 0.010f,
         .ranging_period_s = 0.060f,
-        .echo_timeout_s   = 0.040f,
+        .echo_timeout_s   = 0.015f,
 
         .v_max            = 0.70f,    /* 65 mm wheel, ~200 rpm @ 6 V       */
         .tau_motor_s      = 0.15f,
@@ -42,20 +42,35 @@ void car_config_default(car_config_t *c)
         .governor_factor  = 0.85f,
         .margin_m         = 0.08f,
         .lateral_margin_m = 0.02f,
-        .range_memory_s   = 0.6f,
+        .range_memory_s   = 2.0f,
         .cmd_timeout_s    = 0.5f,
 
         .sweep_n          = 1,
         .sweep_deg        = { 0.0f },
+        .servo_rate_dps   = 600.0f,
     };
 }
 
-void car_config_sweep_on(car_config_t *c)
+void car_config_sweep(car_config_t *c, int pattern)
 {
-    static const float pattern[] = { 0.0f, 30.0f, 0.0f, -30.0f };
+    static const float amp[] = { 0.0f, 30.0f, 15.0f, 20.0f };
+    if (pattern <= 0 || pattern >= (int)(sizeof amp / sizeof amp[0])) {
+        c->sweep_n = 1;
+        c->sweep_deg[0] = 0.0f;
+        return;
+    }
+    const float a = amp[pattern];
     c->sweep_n = 4;
-    for (int i = 0; i < 4; i++)
-        c->sweep_deg[i] = pattern[i];
+    c->sweep_deg[0] = 0.0f;
+    c->sweep_deg[1] = a;
+    c->sweep_deg[2] = 0.0f;
+    c->sweep_deg[3] = -a;
+}
+
+float car_config_listen_range(const car_config_t *c)
+{
+    const float r = c->echo_timeout_s * SPEED_OF_SOUND * 0.5f;
+    return r < c->us_max_m ? r : c->us_max_m;
 }
 
 /* Does a reading taken at `deg` cover the straight-ahead direction? */
