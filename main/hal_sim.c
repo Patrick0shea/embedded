@@ -31,6 +31,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "sim_scenario.h"
 #include "sim_world.h"
 
 #define WORLD_PERIOD_US  5000
@@ -45,8 +46,12 @@ static SemaphoreHandle_t s_lock;
 static int64_t           s_epoch_us;       /* esp_timer time of world t=0 */
 static TaskHandle_t      s_world_task;
 
-static void (*s_build)(sim_world_t *, void *);
-static void  *s_build_ctx;
+static scn_params_t      s_scn_params;
+static sim_params_t      s_phys;
+static car_config_t      s_cfg;             /* firmware config, for the monitor */
+static scn_t             s_scn;
+static bool              s_done, s_verdict_given;
+static char              s_verdict[256];
 
 static hal_echo_isr_t    s_echo_isr;
 static void             *s_echo_arg;
@@ -70,6 +75,7 @@ static void advance_locked(void)
      * chase a moving clock */
     while (s_w.t_us + STEP_US <= target) {
         sim_step(&s_w, STEP_US * 1e-6f);
+        scn_observe(&s_scn, &s_w);
         const uint8_t b = sim_bumper(&s_w);
         if ((b & ~s_prev_bumper) && s_bump_isr)
             esp_timer_start_once(s_bump_timer, 1);     /* switch just closed */
@@ -134,19 +140,48 @@ static esp_timer_handle_t make_timer(esp_timer_cb_t cb, const char *name,
 
 /* ---- HAL ----------------------------------------------------------------- */
 
-void hal_sim_setup(void (*build)(sim_world_t *w, void *ctx), void *ctx)
+void hal_sim_setup(const scn_params_t *p, car_config_t *cfg)
 {
-    s_build     = build;
-    s_build_ctx = ctx;
+    s_scn_params = *p;
+    sim_params_default(&s_phys);
+    scn_configure(p, &s_phys, cfg);
+    s_cfg = *cfg;
+}
+
+bool hal_sim_next_command(nav_cmd_t *cmd)
+{
+    lock();
+    const bool due = scn_next_command(&s_scn, s_w.t_us, cmd);
+    unlock();
+    return due;
+}
+
+void hal_sim_observe(const car_status_t *st)
+{
+    lock();
+    scn_observe_status(&s_scn, &s_w, st);
+    if (!s_done && scn_finished(&s_scn, &s_w, st)) {
+        scn_result_t r;
+        scn_result(&s_scn, &s_w, st, &r);
+        scn_format(&s_scn, &r, s_verdict, sizeof s_verdict);
+        s_done = true;
+    }
+    unlock();
+}
+
+bool hal_sim_verdict(char *line, size_t n)
+{
+    if (!s_done || s_verdict_given)
+        return false;
+    s_verdict_given = true;
+    snprintf(line, n, "%s", s_verdict);
+    return true;
 }
 
 void hal_init(void)
 {
-    sim_params_t p;
-    sim_params_default(&p);
-    sim_init(&s_w, &p);
-    if (s_build)
-        s_build(&s_w, s_build_ctx);
+    sim_init(&s_w, &s_phys);
+    scn_build(&s_scn, &s_scn_params, &s_cfg, &s_w);
 
     s_lock = xSemaphoreCreateMutex();
     s_rise_timer = make_timer(echo_rise_cb, "echo_rise", ESP_TIMER_ISR);
@@ -178,7 +213,9 @@ void hal_ultrasonic_init(hal_echo_isr_t isr, void *arg)
 void hal_ultrasonic_trigger(void)
 {
     lock();
-    const uint32_t width = sim_ultrasonic(&s_w, NULL);
+    sim_us_info_t info;
+    const uint32_t width = sim_ultrasonic(&s_w, &info);
+    scn_observe_us(&s_scn, &info);
     const int64_t  lat   = (int64_t)(s_w.p.us_latency_s * 1e6f);
     unlock();
     if (width == 0)

@@ -6,8 +6,13 @@ Starts `idf.py -B <build> qemu` (the firmware must already be built with
 to a log file, and stops as soon as the firmware prints its
 "QEMU RESULT: PASS|FAIL" line or the timeout expires.
 
-    python3 sim/run_qemu.py                  # default: build-sim, 120 s
-    python3 sim/run_qemu.py --timeout 300 --log sim_out/qemu_square.log
+    python3 sim/run_qemu.py                              # square demo
+    python3 sim/run_qemu.py --scenario "estop v=0.6 brake=1.5"
+    python3 sim/run_qemu.py --scenario "blind case=wall off=60 sweep=1" --quiet
+
+The scenario spec is the same string `carsim run` takes natively; it is
+sent to the firmware's console as "scenario <spec>" when the firmware
+prints its "SIM? scenario" boot prompt.
 
 Exit status: 0 on PASS, 1 on FAIL, 2 on timeout / no verdict.
 Run inside the ESP-IDF environment (nix develop, or export.sh).
@@ -28,23 +33,29 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=120.0, help="seconds")
     ap.add_argument("--log", default=os.path.join("sim_out", "qemu.log"))
     ap.add_argument("--quiet", action="store_true", help="only print SIM/RESULT lines")
+    ap.add_argument("--scenario", default=None, help='e.g. "linkloss v=0.7"')
     args = ap.parse_args()
 
     os.makedirs(os.path.dirname(os.path.abspath(args.log)), exist_ok=True)
     proc = subprocess.Popen(
         ["idf.py", "-B", args.build, "qemu"],
         cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-        stdin=subprocess.DEVNULL, text=True, bufsize=1, start_new_session=True,
+        stdin=subprocess.PIPE, text=True, bufsize=1, start_new_session=True,
     )
     verdict = None
     deadline = time.monotonic() + args.timeout
     with open(args.log, "w") as log:
         for line in proc.stdout:
             log.write(line)
-            if not args.quiet or line.startswith(("SIM[", "QEMU RESULT")):
+            if not args.quiet or line.startswith(("SIM[", "QEMU RESULT")) or "sim scenario" in line:
                 sys.stdout.write(line)
+            if line.startswith("SIM? scenario") and args.scenario:
+                # answer the firmware's boot prompt (input sent earlier, while
+                # the bootloader runs, stalls the emulated UART)
+                proc.stdin.write(f"scenario {args.scenario}\n")
+                proc.stdin.flush()
             if line.startswith("QEMU RESULT:"):
-                verdict = "PASS" in line
+                verdict = "| PASS" in line
                 break
             if time.monotonic() > deadline:
                 print(f"run_qemu: timeout after {args.timeout:.0f} s")

@@ -13,7 +13,9 @@
  *                  queue the reading, step the pan servo
  *   host       10  parses console commands (later: the laptop link)
  *   telemetry   5  prints status and timing evidence (data out)
- *   (CAR_SIM adds the simulated world's task inside hal_sim.c.)
+ *   (CAR_SIM adds the simulated world's task inside hal_sim.c, and a
+ *    sim-link task at the host's priority that feeds the scenario's
+ *    commands into command_q, where laptop commands will arrive later.)
  *
  * Interrupts (all short, IRAM, FromISR APIs only):
  *   control tick   timer alarm      -> task notify bit to control
@@ -156,6 +158,9 @@ static void control_task(void *arg)
         const motor_cmd_t out = app_control_step(&s_app, now, hal_gyro_yaw_dps(),
                                                  hal_bumper_read());
         hal_motor_set(out.left, out.right);
+#ifdef CAR_SIM
+        hal_sim_observe(app_status(&s_app));      /* test probe, sim only */
+#endif
 
         const uint32_t exec = (uint32_t)(esp_timer_get_time() - now);
         gpio_set_level(SCOPE_GPIO, 0);             /* timing evidence: LOW */
@@ -184,7 +189,7 @@ static void ranging_task(void *arg)
 {
     ranger_t rg;
     ranger_init(&rg, &s_cfg);
-    hal_pan_set_deg(ranger_pan_deg(&rg));
+    hal_pan_set_deg(ranger_target_deg(&rg));
 
     const TickType_t period = pdMS_TO_TICKS((uint32_t)(s_cfg.ranging_period_s * 1000.0f));
     const TickType_t wait   = pdMS_TO_TICKS((uint32_t)(s_cfg.echo_timeout_s * 1000.0f));
@@ -205,9 +210,9 @@ static void ranging_task(void *arg)
         const range_reading_t r = ranger_reading(&rg, t_trig, width);
         xQueueSend(s_range_q, &r, 0);               /* drop if full */
 
-        /* move the servo now: it has a whole period to settle */
-        ranger_advance(&rg);
-        hal_pan_set_deg(ranger_pan_deg(&rg));
+        /* move the servo now: it has the rest of the period to slew */
+        ranger_advance(&rg, esp_timer_get_time());
+        hal_pan_set_deg(ranger_target_deg(&rg));
     }
 }
 
@@ -264,7 +269,6 @@ static const char *reason_name(safety_reason_t r)
 static void telemetry_task(void *arg)
 {
     telemetry_t t;
-    bool reported_done = false;
     for (;;) {
         if (xQueueReceive(s_telemetry_q, &t, portMAX_DELAY) != pdTRUE)
             continue;
@@ -281,20 +285,12 @@ static void telemetry_task(void *arg)
                (unsigned long)t.exec_max_us, (unsigned long)t.period_max_us);
 
 #ifdef CAR_SIM
-        /* verdict for scripted QEMU runs: compare with ground truth */
-        if (s->mission_done && !reported_done) {
-            reported_done = true;
-            float gap = 0.0f;
-            const int coll = hal_sim_report("mission_done", &gap);
-            const bool ok = coll == 0 && gap >= 0.05f;
-            printf("QEMU RESULT: %s (collisions=%d, stopped %.3f m short, "
-                   "ebrakes=%lu, max detect->brake %.1f ms)\n",
-                   ok ? "PASS" : "FAIL", coll, (double)gap,
-                   (unsigned long)s->ebrakes,
-                   (double)(s->max_brake_latency_us / 1000.0f));
+        /* verdict for scripted QEMU runs (ground truth from the simulator) */
+        char verdict[256];
+        if (hal_sim_verdict(verdict, sizeof verdict)) {
+            hal_sim_report("finished", NULL);
+            printf("QEMU RESULT: %s\n", verdict);
         }
-#else
-        (void)reported_done;
 #endif
     }
 }
@@ -334,17 +330,59 @@ static void start_control_timer(void)
 }
 
 #ifdef CAR_SIM
-static nav_cmd_t s_sim_mission;
+#ifndef CAR_SIM_SCENARIO
+#define CAR_SIM_SCENARIO "square"
+#endif
 
-static void build_world(sim_world_t *w, void *ctx)
+/* Scenario: the build-time default, unless a "scenario <spec>" line
+ * arrives on the console within 1.5 s of the "SIM?" prompt
+ * (sim/run_qemu.py answers the prompt). */
+static void sim_pick_scenario(scn_params_t *p)
 {
-    sim_scenario_square(w, &s_sim_mission);
+    if (!scn_parse(CAR_SIM_SCENARIO, p))
+        scn_parse("square", p);
+    char line[160];
+    printf("SIM? scenario (default: %s)\n", CAR_SIM_SCENARIO);   /* prompt */
+    fflush(stdout);
+    const int64_t until = esp_timer_get_time() + 1500000;
+    while (esp_timer_get_time() < until) {
+        if (fgets(line, sizeof line, stdin) == NULL) {
+            clearerr(stdin);
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        if (strncmp(line, "scenario ", 9) == 0) {
+            if (scn_parse(line + 9, p))
+                break;
+            ESP_LOGW(TAG, "bad scenario spec: %s", line + 9);
+        }
+    }
+    char spec[128];
+    scn_spec(p, spec, sizeof spec);
+    ESP_LOGI(TAG, "sim scenario: %s", spec);
+}
+
+/* Stand-in for the laptop link: forwards the scenario's commands into the
+ * same queue host commands use. */
+static void sim_link_task(void *arg)
+{
+    for (;;) {
+        nav_cmd_t c;
+        while (hal_sim_next_command(&c))
+            xQueueSend(s_command_q, &c, 0);
+        vTaskDelay(1);
+    }
 }
 #endif
 
 void app_main(void)
 {
     car_config_default(&s_cfg);
+#ifdef CAR_SIM
+    scn_params_t scn;
+    sim_pick_scenario(&scn);
+    hal_sim_setup(&scn, &s_cfg);        /* may adjust the firmware config */
+#endif
     app_init(&s_app, &s_cfg);
     ESP_LOGI(TAG, "robot car starting: control %.0f Hz, ranging every %.0f ms",
              (double)(1.0f / s_cfg.control_period_s),
@@ -359,9 +397,6 @@ void app_main(void)
     };
     ESP_ERROR_CHECK(gpio_config(&scope));
 
-#ifdef CAR_SIM
-    hal_sim_setup(build_world, NULL);
-#endif
     hal_init();
 
     xTaskCreate(control_task,   "control",   4096, NULL, PRIO_CONTROL, &s_control_task);
@@ -375,9 +410,6 @@ void app_main(void)
     start_control_timer();
 
 #ifdef CAR_SIM
-    /* the demo mission arrives through the normal command queue */
-    s_sim_mission.t_sent_us = esp_timer_get_time();
-    xQueueSend(s_command_q, &s_sim_mission, portMAX_DELAY);
-    ESP_LOGI(TAG, "sim: square mission queued (runs after gyro calibration)");
+    xTaskCreate(sim_link_task, "sim_link", 3072, NULL, PRIO_HOST, NULL);
 #endif
 }

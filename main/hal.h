@@ -60,15 +60,30 @@ uint8_t hal_bumper_read(void);   /* HAL_BUMPER_* bit-mask */
 
 #ifdef CAR_SIM
 /* ---- simulation only --------------------------------------------------- */
-#include "sim_world.h"
+/* The world, command stream and verdict come from the shared scenario
+ * module (components/car_sim/sim_scenario.c), exactly as in the native
+ * harness. */
+#include <stdbool.h>
+#include <stddef.h>
 
-/* Configure the simulated world (call before hal_init()). The callback
- * builds the room and places the car. */
-void hal_sim_setup(void (*build)(sim_world_t *w, void *ctx), void *ctx);
+#include "car_config.h"
+#include "sim_scenario.h"
 
-/* Print a ground-truth line (pose, gap to the obstacle ahead, collisions)
- * tagged with `event`. Returns the collision count so far; the true gap
- * between the front bumper and the obstacle ahead goes to *front_gap
- * (if not NULL). */
+/* Select the scenario (call before hal_init()). Adjusts the firmware
+ * configuration *cfg the way the scenario requires. */
+void hal_sim_setup(const scn_params_t *p, car_config_t *cfg);
+
+/* The scenario's command source (stands in for the laptop link): returns
+ * true and fills *cmd when a command is due now. */
+bool hal_sim_next_command(nav_cmd_t *cmd);
+
+/* Feed the firmware's status to the scenario monitor (every control tick). */
+void hal_sim_observe(const car_status_t *st);
+
+/* True exactly once, when the scenario has finished; *line gets the verdict. */
+bool hal_sim_verdict(char *line, size_t n);
+
+/* Print a ground-truth line tagged with `event`. Returns the collision
+ * count; the true front gap goes to *front_gap (if not NULL). */
 int  hal_sim_report(const char *event, float *front_gap);
 #endif
