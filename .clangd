@@ -1,3 +1,5 @@
 CompileFlags:
   CompilationDatabase: build
   Remove: [-mlongcalls, -fno-tree-switch-conversion, -fstrict-volatile-bitfields, -mtext-section-literals, -fno-shrink-wrap, -fzero-init-padding-bits=all, -fno-malloc-dce]
+Documentation:
+  CommentFormat: Doxygen

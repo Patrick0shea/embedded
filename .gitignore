@@ -8,3 +8,4 @@ sdkconfig.old
 .cache/
 compile_commands.json
 /.direnv/
+.dir-locals.el
