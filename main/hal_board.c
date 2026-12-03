@@ -2,7 +2,7 @@
  * Board HAL: FireBeetle ESP32 (DFR0478) wired into the ELEGOO Smart Robot
  * Car V4.0 shield in place of its Arduino UNO.
  *
- * Pin plan and the electrical reasoning behind it: docs/hardware.md.
+ * Pin plan and the electrical reasoning behind it: docs/hardware.org.
  * Shield-side facts (pins, directions, servo range, gyro sign, battery
  * divider) come from ELEGOO's V4.0 firmware (DeviceDriverSet.*).
  *
@@ -13,7 +13,7 @@
  * hal_init() aborts if a part is missing, so the board still boots and
  * logs what it found while the car is being wired up.
  *
- * Still to confirm on the real car (bring-up steps in docs/hardware.md):
+ * Still to confirm on the real car (bring-up steps in docs/hardware.org):
  *   - direction pin HIGH = forward on both sides (as in ELEGOO's code)
  *   - pan servo: positive angle turns the sensor to the LEFT
  *   - gyro sign: turning left (CCW) reads positive
@@ -35,7 +35,7 @@
 
 static const char *TAG = "hal_board";
 
-/* ---- pin plan (docs/hardware.md, "Wiring") ------------------------------
+/* ---- pin plan (docs/hardware.org, "Wiring") ------------------------------
  *  GPIO  Firebeetle label  ->  ELEGOO shield (old UNO pin)                 */
 #define PIN_MOTOR_PWM_L   25   /* D2   -> D6  left PWM                       */
 #define PIN_MOTOR_PWM_R   26   /* D3   -> D5  right PWM                      */
@@ -79,7 +79,7 @@ static const char *TAG = "hal_board";
 #define QMI8658_GZ_L       0x3F          /* little-endian, 128 LSB/dps @256  */
 /* ELEGOO's code negates the MPU6050 Z rate: the chip faces down on the
  * shield, so raw +Z is a right (clockwise) turn. Same assumption for the
- * QMI8658C until bring-up shows otherwise (docs/hardware.md, step 6). */
+ * QMI8658C until bring-up shows otherwise (docs/hardware.org, step 6). */
 #define GYRO_SIGN          (-1.0f)
 
 typedef enum { IMU_NONE, IMU_MPU6050, IMU_QMI8658 } imu_kind_t;
@@ -158,7 +158,7 @@ static void imu_init(void)
         .clk_source = I2C_CLK_SRC_DEFAULT, .i2c_port = I2C_NUM_0,
         .sda_io_num = PIN_I2C_SDA, .scl_io_num = PIN_I2C_SCL,
         .glitch_ignore_cnt = 7,
-        /* the shield's gyro board has its own pull-ups: see hardware.md */
+        /* the shield's gyro board has its own pull-ups: see hardware.org */
         .flags.enable_internal_pullup = true,
     };
     i2c_master_bus_handle_t bus;

@@ -9,7 +9,7 @@ code lives on the =gimbal= branch.
 ** Hardware
 
 The FireBeetle ESP32 replaces the car's Arduino UNO and wires into the ELEGOO
-V4.0 shield. *Read [[file:docs/hardware.md][docs/hardware.md]] before connecting anything*: it has the
+V4.0 shield. *Read [[file:docs/hardware.org][docs/hardware.org]] before connecting anything*: it has the
 compatibility check, the wiring tables, the 5 V/3.3 V issues (the ultrasonic
 echo needs a divider), a simple power-bank build and the bring-up order.
 
@@ -19,7 +19,7 @@ echo needs a divider), a simple power-bank build and the bring-up order.
 |------------------------+-----------------------------------------------------------------------|
 | =main/main.c=            | FreeRTOS firmware: tasks, ISRs and queues                             |
 | =main/hal.h=             | Hardware abstraction layer: motors, ultrasonic, gyro, servo, bumper   |
-| =main/hal_board.c=       | HAL for the FireBeetle wired into the car (pin plan in docs/hardware.md) |
+| =main/hal_board.c=       | HAL for the FireBeetle wired into the car (pin plan in docs/hardware.org) |
 | =components/car_core/=   | Plain-C control, safety and navigation logic (no ESP-IDF headers)     |
 
 *Tasks*, by priority: control (100 Hz heading hold, emergency brake, motor

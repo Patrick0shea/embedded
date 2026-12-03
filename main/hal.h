@@ -4,7 +4,7 @@
  * The firmware (main.c) talks to the car only through these functions;
  * hal_board.c implements them for the FireBeetle ESP32 wired into the car's
  * shield (H-bridge PWM, HC-SR04 with an echo ISR, MPU6050 or QMI8658C gyro
- * over I2C, SG90 pan servo, bumper switches). Wiring: docs/hardware.md.
+ * over I2C, SG90 pan servo, bumper switches). Wiring: docs/hardware.org.
  *
  * Units at this boundary are those of the real devices: PWM duty, deg/s
  * from the gyro, microsecond echo-edge time stamps, servo degrees.
