@@ -6,9 +6,9 @@
 # this file up (it only reads the component's top-level CMakeLists.txt, not
 # subdirectories), so the two builds don't interfere.
 #
-#   cmake -S components/car_core/test -B build-test
-#   cmake --build build-test
-#   ctest --test-dir build-test --output-on-failure
+# Build and run from this directory with the CMake presets:
+#   cmake --workflow --preset test          # or test-asan / test-release
+# (see CMakePresets.json for the Debug / ASan / Release profiles).
 cmake_minimum_required(VERSION 3.16)
 project(car_core_tests C)
 

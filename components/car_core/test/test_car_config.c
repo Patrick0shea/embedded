@@ -1,6 +1,6 @@
 /*
- * Host unit test for car_config_default(). Pure C, no ESP-IDF: build with
- *   gcc -I ../include test_car_config.c ../car_config.c -lm -o /tmp/t && /tmp/t
+ * Host unit test for car_config_default(). Pure C, no ESP-IDF; built and run
+ * with CMake from this directory: cmake --workflow --preset test
  */
 #include <math.h>
 #include <stdio.h>
