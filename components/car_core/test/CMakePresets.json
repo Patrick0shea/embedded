@@ -2,30 +2,69 @@
   "version": 6,
   "configurePresets": [
     {
+      "name": "base",
+      "hidden": true,
+      "binaryDir": "${sourceDir}/../../../build-${presetName}"
+    },
+    {
       "name": "test",
-      "displayName": "car_core host unit tests",
-      "binaryDir": "${sourceDir}/../../../build-test"
+      "inherits": "base",
+      "displayName": "car_core tests (Debug)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "test-asan",
+      "inherits": "base",
+      "displayName": "car_core tests (AddressSanitizer + UBSan)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -g",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
+    },
+    {
+      "name": "test-release",
+      "inherits": "base",
+      "displayName": "car_core tests (Release, -O3 -DNDEBUG)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
     }
   ],
   "buildPresets": [
-    { "name": "test", "configurePreset": "test" },
-    { "name": "test-clean", "configurePreset": "test", "cleanFirst": true }
+    { "name": "test", "configurePreset": "test", "cleanFirst": true },
+    { "name": "test-asan", "configurePreset": "test-asan", "cleanFirst": true },
+    { "name": "test-release", "configurePreset": "test-release", "cleanFirst": true }
   ],
   "testPresets": [
-    {
-      "name": "test",
-      "configurePreset": "test",
-      "output": { "outputOnFailure": true }
-    }
+    { "name": "test", "configurePreset": "test", "output": { "outputOnFailure": true } },
+    { "name": "test-asan", "configurePreset": "test-asan", "output": { "outputOnFailure": true } },
+    { "name": "test-release", "configurePreset": "test-release", "output": { "outputOnFailure": true } }
   ],
   "workflowPresets": [
     {
       "name": "test",
-      "displayName": "clean, compile and run all car_core tests in dependency order",
+      "displayName": "Debug: clean, compile and run all car_core tests",
       "steps": [
         { "type": "configure", "name": "test" },
-        { "type": "build", "name": "test-clean" },
+        { "type": "build", "name": "test" },
         { "type": "test", "name": "test" }
+      ]
+    },
+    {
+      "name": "test-asan",
+      "displayName": "ASan/UBSan: clean, compile and run all car_core tests",
+      "steps": [
+        { "type": "configure", "name": "test-asan" },
+        { "type": "build", "name": "test-asan" },
+        { "type": "test", "name": "test-asan" }
+      ]
+    },
+    {
+      "name": "test-release",
+      "displayName": "Release: clean, compile and run all car_core tests",
+      "steps": [
+        { "type": "configure", "name": "test-release" },
+        { "type": "build", "name": "test-release" },
+        { "type": "test", "name": "test-release" }
       ]
     }
   ]

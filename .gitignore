@@ -1,6 +1,6 @@
 # ESP-IDF / CMake build artifacts
 build/
-build-test/
+build-test*/
 sdkconfig
 sdkconfig.old
 

@@ -5,15 +5,23 @@
 
 TEST_DIR := components/car_core/test
 
-.PHONY: test test-clean help
+.PHONY: test test-asan test-release test-clean help
 
 help:
-	@echo "make test        clean, compile and run the car_core host tests"
-	@echo "make test-clean   remove the host test build directory"
+	@echo "make test          Debug build, run car_core host tests"
+	@echo "make test-asan     AddressSanitizer + UBSan build, run tests"
+	@echo "make test-release  Release (-O3 -DNDEBUG) build, run tests"
+	@echo "make test-clean    remove the host test build directories"
 
-# Configure, (clean) build and run every car_core test in dependency order.
+# Each target configures, clean-builds and runs every test in dependency order.
 test:
 	cd $(TEST_DIR) && cmake --workflow --preset test
 
+test-asan:
+	cd $(TEST_DIR) && cmake --workflow --preset test-asan
+
+test-release:
+	cd $(TEST_DIR) && cmake --workflow --preset test-release
+
 test-clean:
-	rm -rf build-test
+	rm -rf build-test build-test-asan build-test-release

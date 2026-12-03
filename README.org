@@ -33,3 +33,12 @@ idf.py flash monitor
 #+end_src
 
 *** Testing
+
+Host unit tests for the plain-C =car_core= logic. Run from the repo root:
+
+#+begin_src bash
+make test           # Debug build
+make test-asan      # AddressSanitizer + UndefinedBehaviorSanitizer
+make test-release   # Release build (-O3 -DNDEBUG)
+make test-clean     # remove the test build directories
+#+end_src
