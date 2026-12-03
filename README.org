@@ -6,26 +6,6 @@ Car V4.0 driven by a FireBeetle ESP32.
 See [[file:docs/cs4447-project-spec.org][verbatim markdown for the project spec]]. The earlier 2-axis gimbal
 code lives on the =gimbal= branch.
 
-** Hardware
-
-The FireBeetle ESP32 replaces the car's Arduino UNO and wires into the ELEGOO
-V4.0 shield. *Read [[file:docs/hardware.org][docs/hardware.org]] before connecting anything*: it has the
-compatibility check, the wiring tables, the 5 V/3.3 V issues (the ultrasonic
-echo needs a divider), a simple power-bank build and the bring-up order.
-
-** Layout
-
-| Path                   | What                                                                  |
-|------------------------+-----------------------------------------------------------------------|
-| =main/main.c=            | FreeRTOS firmware: tasks, ISRs and queues                             |
-| =main/hal.h=             | Hardware abstraction layer: motors, ultrasonic, gyro, servo, bumper   |
-| =main/hal_board.c=       | HAL for the FireBeetle wired into the car (pin plan in docs/hardware.org) |
-| =components/car_core/=   | Plain-C control, safety and navigation logic (no ESP-IDF headers)     |
-
-*Tasks*, by priority: control (100 Hz heading hold, emergency brake, motor
-output), ranging (HC-SR04 every 60 ms, pan servo), host (console commands)
-and telemetry (status out).
-
 ** Nix Dev Environment
 
 The [[file:flake.nix][nix development shell]] for this project creates your environment.
@@ -37,18 +17,19 @@ Init the nix dev environment with this command:
 nix develop
 #+end_src
 
-** Building
+** Project Commands
 
 #+begin_important
 All of the subsequent commands assume that you are running them in the nix development shell.
 #+end_important
 
+*** Firmware
+
 *Build, flash and open the console:*
 
 #+begin_src bash
 idf.py build
-idf.py flash monitor # use CTRL + ] to exit the monitor
+idf.py flash monitor
 #+end_src
 
-Console commands: =stop=, =straight <m> <speed>=, =square <side_m> [speed]=,
-=go <speed>=, =drive <speed> <heading_deg> [rel|abs]=.
+*** Testing
