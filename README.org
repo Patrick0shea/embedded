@@ -17,18 +17,39 @@ Init the nix dev environment with this command:
 nix develop
 #+end_src
 
+** Architecture
+*** Components
+
+| *component* | ** |
+| [[https://github.com/Patrick0shea/embedded/tree/86079d70f98b86642699bfdf93e55a57f0d3a8c3/components/car_core][car_core]]    |    |
+
+*** HAL (Hardware Abstraction Layer)
+The ESP32 board replaces the
+
+[[https://github.com/Patrick0shea/embedded/blob/car-firmware/main/hal.h#L1-L11][hal.h]]
+
+*** RTOS & Control Loops
+
+1. Init
+
 ** Project Commands
 
 #+begin_important
-All of the subsequent commands assume that you are running them in the nix development shell.
+*NIX ASSUMPTION:* All of the subsequent commands assume that you are running them in the nix development shell.
+
+*BUILD PARITY:* If you want to ensure that you have parity between clangd and cmake.
 #+end_important
 
 *** Firmware
 
-*Build, flash and open the console:*
+*Build*
 
 #+begin_src bash
 idf.py build
+#+end_src
+
+*Flash to ESP32*
+#+begin_src bash
 idf.py flash monitor
 #+end_src
 
@@ -50,4 +71,12 @@ cmake --workflow --preset test-release   # Release build (-O3 -DNDEBUG)
 
 #+begin_src bash
 rm -rf build*
+#+end_src
+
+*** LLM Spec Check
+
+Use the following slash command in claude code:
+
+#+begin_src bash
+/
 #+end_src

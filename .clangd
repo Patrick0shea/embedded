@@ -1,5 +1,26 @@
+# clangd config for this ESP-IDF (Xtensa, esp32) project.
+#
+# Prereq: a configured build tree with build/compile_commands.json
+#   idf.py reconfigure      # (or a full `idf.py build`)
+# Run it again after switching targets or `rm -rf build`.
+#
+# Include paths come from compile_commands.json; the cross newlib system
+# headers are injected via CPATH by the clangd wrapper in flake.nix (see the
+# comment there). This file only fixes up the compile flags.
 CompileFlags:
   CompilationDatabase: build
-  Remove: [-mlongcalls, -fno-tree-switch-conversion, -fstrict-volatile-bitfields, -mtext-section-literals, -fno-shrink-wrap, -fzero-init-padding-bits=all, -fno-malloc-dce]
-Documentation:
-  CommentFormat: Doxygen
+  # compile_commands.json names the compiler as xtensa-esp32-elf-gcc; tell
+  # clangd's bundled clang to parse for that target (triple xtensa-esp-elf)
+  # rather than the host x86_64.
+  Add: [--target=xtensa-esp-elf]
+  # Flags the Xtensa GCC accepts but clang rejects; left in, they abort the
+  # parse (-mlongcalls lives inside build/toolchain/cflags, pulled via @file).
+  Remove:
+    - -mlongcalls
+    - -mtext-section-literals
+    - -fno-tree-switch-conversion
+    - -fstrict-volatile-bitfields
+    - -fno-shrink-wrap
+    - -fzero-init-padding-bits=all
+    - -fno-malloc-dce
+    - -Wno-old-style-declaration   # clang: unknown warning option (harmless, but noisy)

@@ -32,7 +32,7 @@
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_timer.h"
-#include "freertos/FreeRTOS.h"
+#include "freertos/FreeRTOS.h"  // IWYU pragma: keep  (must precede task.h/queue.h)
 #include "freertos/queue.h"
 #include "freertos/task.h"
 
@@ -272,7 +272,7 @@ static void telemetry_task(void *arg)
 
 static void start_control_timer(void)
 {
-    const uint64_t period_us = (uint64_t)(s_cfg.control_period_s * 1e6f);
+    const uint64_t period_us = (uint64_t)(s_cfg.control_period_s * 1e6f); // 0.010 s → 10000 µs
     gptimer_handle_t timer;
     const gptimer_config_t cfg = {
         .clk_src = GPTIMER_CLK_SRC_DEFAULT, .direction = GPTIMER_COUNT_UP,
@@ -285,6 +285,8 @@ static void start_control_timer(void)
         .reload_count = 0, .alarm_count = period_us,
         .flags.auto_reload_on_alarm = true,
     };
+
+    // apply hte gptimer_* functions, and exit with a fatal error if it fails
     ESP_ERROR_CHECK(gptimer_set_alarm_action(timer, &alarm));
     ESP_ERROR_CHECK(gptimer_enable(timer));
     ESP_ERROR_CHECK(gptimer_start(timer));
