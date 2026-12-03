@@ -1,0 +1,32 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "test",
+      "displayName": "car_core host unit tests",
+      "binaryDir": "${sourceDir}/../../../build-test"
+    }
+  ],
+  "buildPresets": [
+    { "name": "test", "configurePreset": "test" },
+    { "name": "test-clean", "configurePreset": "test", "cleanFirst": true }
+  ],
+  "testPresets": [
+    {
+      "name": "test",
+      "configurePreset": "test",
+      "output": { "outputOnFailure": true }
+    }
+  ],
+  "workflowPresets": [
+    {
+      "name": "test",
+      "displayName": "clean, compile and run all car_core tests in dependency order",
+      "steps": [
+        { "type": "configure", "name": "test" },
+        { "type": "build", "name": "test-clean" },
+        { "type": "test", "name": "test" }
+      ]
+    }
+  ]
+}
