@@ -5,14 +5,18 @@ Smart Robot Car V4.0 we have, in place of the car's Arduino UNO?
 
 **Short answer: yes, with some wiring care.** The FireBeetle takes the UNO's
 place and connects to the car's shield (the board stacked on the UNO) with
-jumper wires. You will need:
+jumper wires. No soldering on the shield is needed. There are two ways to
+build it:
 
-- about 15 female-to-female jumper wires;
-- two resistors (1 kΩ and 2 kΩ) for the ultrasonic echo signal;
-- a Schottky diode (e.g. 1N5817) and a 470 µF capacitor for power;
-- two microswitches for the bumpers (the kit has none).
-
-No soldering on the shield is needed. Three things could still stop it working.
+| | [Minimum build](#minimum-build-power-bank) (recommended) | Full build |
+|---|---|---|
+| FireBeetle powered by | a USB power bank on the car | the car's 5 V, through a diode |
+| Jumper wires | 11 | about 15 |
+| Echo divider | 3 equal resistors (course kit) | 3 equal resistors, or 1 kΩ + 2 kΩ |
+| Diode + 470 µF capacitor | not needed | needed |
+| Bumper switches | left out | 2 microswitches (not in the kit) |
+| Battery voltage reading | left out | 1 extra wire |
+| Brown-out risk from the motors | none (separate supplies) | possible; the capacitor helps | Three things could still stop it working.
 Each one can be checked with a multimeter or the self-test *before* anything is
 damaged:
 
@@ -89,7 +93,9 @@ DFR0478 label → ESP32 GPIO (from the DFRobot datasheet):
 
 That leaves enough clean pins for everything the car needs.
 
-## Wiring
+## Wiring (full build)
+
+For the minimum build, see [Minimum build](#minimum-build-power-bank) below.
 
 Take the UNO out. The shield's header pins that used to go into the UNO
 are now free; push the female ends of the jumper leads onto them.
@@ -138,9 +144,10 @@ measure SDA and SCL to GND:
   5 V side) between the FireBeetle and the shield. It can also carry the two
   motor direction lines if those turn out to need it.
 
-## Power
+## Power (full build)
 
-The 2S battery feeds the shield, which makes 5 V for the logic, the sensors
+The [minimum build](#minimum-build-power-bank) avoids all of this with a
+power bank. The 2S battery feeds the shield, which makes 5 V for the logic, the sensors
 and the servo. The UNO used to draw its power from there; now the FireBeetle
 will.
 
@@ -159,6 +166,98 @@ will.
 - **On the bench:** USB alone can power the FireBeetle, as long as GND goes to
   the car and the car's battery is on for the motors. The diode keeps this
   safe.
+
+## Minimum build (power bank)
+
+This is the simplest and cheapest set-up, and the one to start with. The
+FireBeetle runs from its own USB power bank, and the car's battery runs only
+the car. The two boards share **ground** and the signal wires, but no power
+wire.
+
+```
+ USB power bank ──USB cable──► FireBeetle USB socket
+                                  │
+                                  ├── GND ──────────────── shield GND
+                                  └── 10 signal wires ──── shield (table below)
+
+ car battery ──► shield ──► its own 5 V: motors, servo, ultrasonic, gyro
+```
+
+Why it is better than feeding the FireBeetle from the car:
+
+- **No brown-outs.** Motor starts and servo moves can't pull down the
+  ESP32's supply, so no capacitor is needed.
+- **No diode, no back-feeding.** The power bank and the laptop plug into
+  the same USB socket, so only one of them can be connected at a time.
+- **Same as the bench.** On the desk the laptop's USB powers the board;
+  on the floor the power bank does. The wiring doesn't change.
+
+### What you need
+
+| Item | Notes |
+|---|---|
+| 11 female-to-female jumper wires | course kit |
+| 3 resistors of the same value, 1–10 kΩ | course kit; for the echo divider |
+| USB power bank | any phone power bank; see the gotchas below |
+| Short USB cable for the FireBeetle | the DFR0478 has a micro-USB socket; check yours |
+| Tape or velcro | to fix the power bank low and central on the chassis |
+
+### Wiring (minimum)
+
+| Signal | Shield (old UNO pin) | FireBeetle pin | GPIO |
+|---|---|---|---|
+| Ground | GND | GND | – |
+| Left PWM | D6 | D2 | 25 |
+| Right PWM | D5 | D3 | 26 |
+| Left direction | D8 | D4 | 27 |
+| Right direction | D7 | D7 | 13 |
+| Motor standby | D3 | LRCK | 17 |
+| Ultrasonic TRIG | D13 | DI | 16 |
+| Ultrasonic ECHO | D12 | A2 | 34, **through the divider** |
+| Pan servo | D10 | DO | 4 |
+| Gyro SDA | A4 / SDA | SDA | 21 |
+| Gyro SCL | A5 / SCL | SCL | 22 |
+
+The divider uses three equal resistors, R. One goes in series, and two in
+series go to ground: 5 V × 2R/3R ≈ 3.3 V.
+
+```
+shield D12 (ECHO, 5 V) ──[ R ]──┬── FireBeetle A2 (GPIO 34)
+                                │
+                              [ R ]
+                                │
+                              [ R ]
+                                │
+                               GND
+```
+
+Do **not** connect the shield's 5V pin to the FireBeetle in this set-up.
+
+### Left out, and what that means
+
+- **Bumpers.** The two bumper pins have internal pull-ups, so with nothing
+  connected they read "not pressed". The firmware runs unchanged; skip
+  self-test 5. The simulation suggests little is lost: with the pan sweep on,
+  the ultrasonic caught every obstacle case, and a bumper only reacts after
+  contact anyway.
+- **Battery voltage wire.** Self-test 1's battery reading is meaningless
+  without it, so ignore that line. Check the pack with a multimeter instead.
+- **Diode and capacitor.** Not needed: the boards no longer share a supply.
+
+### Power bank gotchas
+
+- **Auto switch-off.** Many power banks turn themselves off when the
+  current is low, below roughly 50–100 mA. The ESP32 usually draws more than
+  that, especially with Wi-Fi on. If the board keeps dying after
+  about 30 s, use a bank with an "always on" or low-current mode (often a
+  double press of its button), or a different bank.
+- **Plugging in resets the board.** Swapping from the laptop to the power
+  bank is a power cycle, so the firmware starts again from boot.
+- **Common ground is essential.** Without the GND wire none of the signals
+  work, and floating grounds can damage pins.
+- **Weight.** A phone power bank adds 100–200 g to the car's ~1.1 kg. That
+  slightly lowers acceleration and braking, which the self-test measurements
+  (steps 8 and 9) will capture. Measure with the power bank fitted.
 
 ## Measure before connecting
 
@@ -184,10 +283,10 @@ idf.py -B build-st -DCAR_SELFTEST=1 build flash monitor
 | Step | Wire up | Self-test | What it proves |
 |---|---|---|---|
 | 1 | FireBeetle on USB only | `1` | board, firmware and console work; reports "no gyro" |
-| 2 | + GND, 5 V (diode), SDA/SCL, A3 | `1`, `2` | gyro found, bias and noise; battery voltage; no brown-out |
+| 2 | + GND, SDA/SCL (full build also: 5 V via diode, A3) | `1`, `2` | gyro found, bias and noise; battery voltage (full build); no brown-out |
 | 3 | + TRIG, ECHO (divider) | `3` | ranging works, ≥ 27/30 valid, spread ≤ 3 cm |
 | 4 | + servo | `4` | servo moves; +45° points **left** |
-| 5 | + bumper switches | `5` | both switches read and interrupt |
+| 5 | + bumper switches (full build only) | `5` | both switches read and interrupt |
 | 6 | + motor lines, **wheels in the air** | `6` | each side spins both ways (the 3.3 V direction question) |
 | 7 | car on the floor | `7` | commanded left turn reads positive on the gyro |
 | 8 | facing a wall 1.8–3 m away | `8` | top speed, motor lag, braking |
