@@ -34,12 +34,20 @@ idf.py flash monitor
 
 *** Testing
 
+#+begin_important
 Host unit tests for the plain-C =car_core= logic, built and run with CMake
 from =components/car_core/test=. Each workflow cleans, compiles and runs:
+#+end_important
 
 #+begin_src bash
 cd components/car_core/test
 cmake --workflow --preset test           # Debug build
 cmake --workflow --preset test-asan      # AddressSanitizer + UndefinedBehaviorSanitizer
 cmake --workflow --preset test-release   # Release build (-O3 -DNDEBUG)
+#+end_src
+
+*** Clean
+
+#+begin_src bash
+rm -rf build*
 #+end_src
