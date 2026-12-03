@@ -40,6 +40,9 @@ datasheet. See [Sources](#sources).
 
 ## What is on the car
 
+The full kit specs, pin map and board revisions are in
+[elegoo-v4-datasheet.md](elegoo-v4-datasheet.md).
+
 | Part | Chip | UNO pin | Signal | OK at 3.3 V? |
 |---|---|---|---|---|
 | Motor driver, right PWM / dir | TB6612FNG *or* DRV8835 | D5 / D7 | in | yes¹ |
