@@ -199,16 +199,46 @@ static void ranging_task(void *arg)
 /* Host task - console commands in                                        */
 /* ====================================================================== */
 
+/* Read one command line from the console. The UART console never blocks
+ * and `idf.py monitor` sends each key as it is typed, so fgets() would
+ * return half-typed pieces: collect characters until Enter instead, and
+ * echo them so the user sees what they type. */
+static void read_line(char *buf, size_t n)
+{
+    size_t len = 0;
+    for (;;) {
+        const int c = getchar();
+        if (c == EOF) {
+            clearerr(stdin);                        /* no input yet */
+            vTaskDelay(pdMS_TO_TICKS(20));
+            continue;
+        }
+        if (c == '\r' || c == '\n') {
+            if (len == 0)
+                continue;                           /* skip blank lines / CRLF */
+            break;
+        }
+        if (c == '\b' || c == 0x7f) {               /* backspace */
+            if (len > 0) {
+                len--;
+                fputs("\b \b", stdout);
+            }
+        } else if (len < n - 1) {
+            buf[len++] = (char)c;
+            putchar(c);
+        }
+        fflush(stdout);
+    }
+    buf[len] = '\0';
+    putchar('\n');
+}
+
 static void host_task(void *arg)
 {
     char     line[96];
     uint32_t seq = 0;
     for (;;) {
-        if (fgets(line, sizeof line, stdin) == NULL) {
-            clearerr(stdin);                        /* no input yet */
-            vTaskDelay(pdMS_TO_TICKS(50));
-            continue;
-        }
+        read_line(line, sizeof line);
 
         nav_cmd_t cmd = { .seq = ++seq, .t_sent_us = esp_timer_get_time() };
         float a = 0, b = 0;
