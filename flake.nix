@@ -93,7 +93,28 @@
         };
     in {
       devShells = forAll (pkgs: {
-        default = pkgs.mkShell {
+        default = let
+          # Emacs/clangd wrapper. nixpkgs' clang-tools `clangd` is itself a
+          # wrapper that exports CPATH with the *host* glibc include dir (from
+          # the clang cc-wrapper's libc-cflags) ahead of everything else. CPATH
+          # is searched like -I, i.e. before the Xtensa newlib headers that the
+          # ESP-IDF compile_commands.json points at, so <stdio.h> & friends
+          # resolve to glibc and clangd drowns main/main.c in bogus errors
+          # ('gnu/stubs-32.h' not found, unknown type 'bool', ...).
+          #
+          # Fix: prepend the cross toolchain's own include dirs to CPATH so the
+          # picolibc/newlib headers win; the trailing glibc entry is then
+          # harmlessly shadowed. Paths are queried from the compiler at launch,
+          # so they follow toolchain-version bumps automatically. Scoped to
+          # clangd (not the shell) so it can't perturb host compiles in a build.
+          # Pair with the committed .clangd (sets --target=xtensa-esp-elf and
+          # strips GCC-only flags clang rejects).
+          clangd = pkgs.writeShellScriptBin "clangd" ''
+            gcc="xtensa-esp32-elf-gcc"
+            export CPATH="$("$gcc" -print-file-name=include):$("$gcc" -print-file-name=include-fixed):$("$gcc" -print-sysroot)/include''${CPATH:+:$CPATH}"
+            exec ${pkgs.clang-tools}/bin/clangd "$@"
+          '';
+        in pkgs.mkShell {
           packages = with pkgs; [
             # ESP-IDF pinned to 6.1.1 to match the toolchain used elsewhere.
             # tools.nix fetches the Xtensa/clang toolchains straight from this
@@ -129,7 +150,8 @@
               ];
             })
             qemu-esp32         # `idf.py qemu` support, so no separate ~/esp install needed
-            clang-tools        # clangd for Emacs LSP
+            (lib.hiPrio clangd) # wrapped clangd (CPATH -> Xtensa sysroot); wins over clang-tools' clangd
+            clang-tools        # clangd/clang-format/clang-tidy for Emacs LSP
             minicom
             git
           ];

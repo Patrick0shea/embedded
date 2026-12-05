@@ -1,8 +1,10 @@
 * Embedded Systems Project
 
-ESP32 project for [[https://learn.ul.ie/d2l/le/lessons/91714/units/1445601][embedded systems module]].
+ESP32 project for [[https://learn.ul.ie/d2l/le/lessons/91714/units/1445601][embedded systems module]]: firmware for an ELEGOO Smart Robot
+Car V4.0 driven by a FireBeetle ESP32.
 
-See [[file:docs/cs4447-project-spec.org][verbatim markdown for the project spec]].
+See [[file:docs/cs4447-project-spec.org][verbatim markdown for the project spec]]. The earlier 2-axis gimbal
+code lives on the =gimbal= branch.
 
 ** Nix Dev Environment
 
@@ -15,11 +17,30 @@ Init the nix dev environment with this command:
 nix develop
 #+end_src
 
-** Building
+** Architecture
+*** Components
+
+| *component* | ** |
+| [[https://github.com/Patrick0shea/embedded/tree/86079d70f98b86642699bfdf93e55a57f0d3a8c3/components/car_core][car_core]]    |    |
+
+*** HAL (Hardware Abstraction Layer)
+The ESP32 board replaces the
+
+[[https://github.com/Patrick0shea/embedded/blob/car-firmware/main/hal.h#L1-L11][hal.h]]
+
+*** RTOS & Control Loops
+
+1. Init
+
+** Project Commands
 
 #+begin_important
-All of the subsequent commands assume that you are running them in the nix development shell.
+*NIX ASSUMPTION:* All of the subsequent commands assume that you are running them in the nix development shell.
+
+*BUILD PARITY:* If you want to ensure that you have parity between clangd and cmake.
 #+end_important
+
+*** Firmware
 
 *Build*
 
@@ -27,9 +48,35 @@ All of the subsequent commands assume that you are running them in the nix devel
 idf.py build
 #+end_src
 
-*Build the HAL profile, and monitor on QEMU:*
+*Flash to ESP32*
+#+begin_src bash
+idf.py flash monitor
+#+end_src
+
+*** Testing
+
+#+begin_important
+Host unit tests for the plain-C =car_core= logic, built and run with CMake
+from =components/car_core/test=. Each workflow cleans, compiles and runs:
+#+end_important
 
 #+begin_src bash
-idf.py -DGIMBAL_SIM=1 build
-idf.py qemu monitor # use CTRL + ] to stop the emulator
+cd components/car_core/test
+cmake --workflow --preset test           # Debug build
+cmake --workflow --preset test-asan      # AddressSanitizer + UndefinedBehaviorSanitizer
+cmake --workflow --preset test-release   # Release build (-O3 -DNDEBUG)
+#+end_src
+
+*** Clean
+
+#+begin_src bash
+rm -rf build*
+#+end_src
+
+*** LLM Spec Check
+
+Use the following slash command in claude code:
+
+#+begin_src bash
+/
 #+end_src

@@ -4,3 +4,6 @@
 
 # Target chip. Override with `idf.py set-target esp32s3` etc.
 CONFIG_IDF_TARGET="esp32"
+
+# gpio_get_level() is called from the IRAM echo-edge ISR.
+CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
