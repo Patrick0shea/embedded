@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Car Control</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --text: #1b1f24; --muted: #5d6673;
+    --line: #dde1e6; --accent: #2563eb; --accent-text: #ffffff;
+    --ok: #15803d; --warn: #b45309; --bad: #b91c1c; --stop: #dc2626;
+    --chip-ok: #dcfce7; --chip-warn: #fef3c7; --chip-bad: #fee2e2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418; --panel: #1a1f25; --text: #e7eaee; --muted: #9aa4b1;
+      --line: #2c333b; --accent: #3b82f6; --accent-text: #ffffff;
+      --ok: #4ade80; --warn: #fbbf24; --bad: #f87171; --stop: #ef4444;
+      --chip-ok: #14301f; --chip-warn: #3a2d0f; --chip-bad: #3b1717;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center;
+    padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  header h1 { font-size: 17px; margin: 0 auto 0 0; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px;
+    border-radius: 999px; font-size: 13px; background: var(--chip-warn); color: var(--warn);
+  }
+  .chip::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .chip.ok { background: var(--chip-ok); color: var(--ok); }
+  .chip.bad { background: var(--chip-bad); color: var(--bad); }
+  main {
+    display: grid; gap: 16px; padding: 16px;
+    grid-template-columns: minmax(0, 1fr) 340px; max-width: 1300px; margin: 0 auto;
+  }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 10px; }
+  .video { position: relative; background: #000; border-radius: 8px; overflow: hidden; cursor: crosshair; }
+  .video img { display: block; width: 100%; height: auto; }
+  .video .hint {
+    position: absolute; left: 10px; top: 10px; padding: 4px 10px; border-radius: 6px;
+    background: rgba(0,0,0,.6); color: #fff; font-size: 14px; pointer-events: none;
+  }
+  .under { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; color: var(--muted); font-size: 14px; align-items: center; }
+  .swatch { display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--line); vertical-align: -3px; }
+  .side { display: flex; flex-direction: column; gap: 16px; }
+  button {
+    font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+    background: var(--bg); color: var(--text); cursor: pointer; touch-action: manipulation;
+    user-select: none; -webkit-user-select: none;
+  }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+  button.held { background: var(--accent); color: var(--accent-text); }
+  #stop {
+    width: 100%; padding: 18px; font-size: 22px; font-weight: 700; letter-spacing: .08em;
+    background: var(--stop); border-color: var(--stop); color: #fff;
+  }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .row > * { flex: 1; }
+  .pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+  .pad button { padding: 16px 0; font-size: 18px; }
+  label.slider { display: block; margin-top: 12px; font-size: 14px; color: var(--muted); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .missions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 14px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; }
+  .big { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .state { font-weight: 700; }
+  .state.ok { color: var(--ok); } .state.warn { color: var(--warn); } .state.bad { color: var(--bad); }
+  .log {
+    margin: 0; max-height: 180px; overflow: auto; font: 12px/1.5 ui-monospace, Menlo, monospace;
+    color: var(--muted); white-space: pre-wrap; word-break: break-word;
+  }
+  #banner {
+    display: none; padding: 10px 16px; background: var(--chip-bad); color: var(--bad); font-weight: 600;
+  }
+  #msg { min-height: 1.4em; font-size: 14px; color: var(--warn); margin-top: 8px; }
+  .keys { font-size: 12px; color: var(--muted); margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Car Control</h1>
+  <span id="chip-server" class="chip ok">App</span>
+  <span id="chip-cam" class="chip">Camera</span>
+  <span id="chip-car" class="chip">Car</span>
+</header>
+<div id="banner">Lost contact with the app server. The car stops by itself; retrying…</div>
+
+<main>
+  <section class="panel">
+    <div class="video" id="video">
+      <img id="img" src="/video" alt="Camera view">
+      <div class="hint" id="hint">Click the object to follow</div>
+    </div>
+    <div class="under">
+      <span>Target: <span class="swatch" id="swatch"></span> <span id="tgt">none picked</span></span>
+      <span id="camfps">–</span>
+      <button id="clear" style="padding:4px 10px">Clear colour</button>
+    </div>
+  </section>
+
+  <div class="side">
+    <section class="panel">
+      <button id="stop">STOP</button>
+      <div id="msg"></div>
+      <div class="row" style="margin-top:6px">
+        <button id="follow" class="primary">Start following</button>
+      </div>
+      <label class="slider">Speed <b id="speedv">0.20</b> m/s
+        <input type="range" id="speed" min="0.05" max="0.5" step="0.01" value="0.2">
+      </label>
+      <div class="pad">
+        <button data-angle="35">↖ Left</button>
+        <button data-angle="0">↑ Ahead</button>
+        <button data-angle="-35">Right ↗</button>
+      </div>
+      <div class="keys">Hold a drive button (or ← ↑ →). Space or Esc = stop.</div>
+    </section>
+
+    <section class="panel">
+      <h2>Car</h2>
+      <div class="row" style="align-items:baseline">
+        <div><div class="big" id="free">–</div><div style="color:var(--muted);font-size:13px">clear ahead</div></div>
+        <div style="text-align:right"><div class="state" id="reason">–</div><div style="color:var(--muted);font-size:13px">safety</div></div>
+      </div>
+      <dl style="margin-top:10px">
+        <dt>Mode</dt><dd id="mode">–</dd>
+        <dt>Speed asked / allowed</dt><dd id="vel">–</dd>
+        <dt>Wheel power L / R</dt><dd id="duty">–</dd>
+        <dt>Braking distance</dt><dd id="stopd">–</dd>
+        <dt>Emergency brakes</dt><dd id="ebrk">–</dd>
+        <dt>Worst brake delay</dt><dd id="lat">–</dd>
+        <dt>Control loop</dt><dd id="loop">–</dd>
+        <dt>Last command</dt><dd id="lastcmd">–</dd>
+        <dt>Commands via</dt><dd id="link" style="word-break:break-all">–</dd>
+      </dl>
+    </section>
+
+    <section class="panel">
+      <h2>Missions</h2>
+      <div class="missions">
+        <button data-mission="straight 0.5 0.25">Straight 0.5 m</button>
+        <button data-mission="square 0.5 0.25">Square 0.5 m</button>
+        <button data-mission="go 0.25">Go until blocked</button>
+        <button data-mission="stop">Stop mission</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Log</h2>
+      <pre class="log" id="log"></pre>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const fmt = (v, d = 2, unit = "") => (v === null || v === undefined) ? "–" : v.toFixed(d) + unit;
+let state = null, msgTimer = null, held = null, holdTimer = null;
+
+function say(text) {
+  $("msg").textContent = text || "";
+  clearTimeout(msgTimer);
+  if (text) msgTimer = setTimeout(() => $("msg").textContent = "", 4000);
+}
+
+async function post(path, body) {
+  try {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!j.ok && j.error) say(j.error);
+    return j;
+  } catch (e) { say("app server not reachable"); return { ok: false }; }
+}
+const cmd = (body) => post("/cmd", body);
+
+// --- pick a colour by clicking the video ----------------------------------
+$("video").addEventListener("click", async (ev) => {
+  const r = $("img").getBoundingClientRect();
+  const j = await post("/pick", { x: (ev.clientX - r.left) / r.width, y: (ev.clientY - r.top) / r.height });
+  if (j.ok) {
+    $("swatch").style.background = `rgb(${j.rgb.join(",")})`;
+    say(j.warning || "");
+  }
+});
+$("clear").onclick = () => { cmd({ action: "clear" }); $("swatch").style.background = ""; };
+
+// --- stop / follow / speed --------------------------------------------------
+function stop() { releaseHold(); cmd({ action: "stop" }); }
+$("stop").onclick = stop;
+$("follow").onclick = () => cmd({ action: "follow", on: !(state && state.mode === "follow") });
+$("speed").oninput = (e) => { $("speedv").textContent = (+e.target.value).toFixed(2); };
+$("speed").onchange = (e) => cmd({ action: "speed", value: +e.target.value });
+
+// --- manual drive: re-send while held; the server stops if we go quiet -----
+function startHold(angle, btn) {
+  releaseHold();
+  held = btn; if (btn) btn.classList.add("held");
+  const send = () => cmd({ action: "manual", angle });
+  send(); holdTimer = setInterval(send, 150);
+}
+function releaseHold() {
+  clearInterval(holdTimer); holdTimer = null;
+  if (held) held.classList.remove("held");
+  held = null;
+}
+document.querySelectorAll("[data-angle]").forEach((b) => {
+  const a = +b.dataset.angle;
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); b.setPointerCapture(e.pointerId); startHold(a, b); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach((t) => b.addEventListener(t, releaseHold));
+  b.addEventListener("contextmenu", (e) => e.preventDefault());
+});
+const keyAngle = { ArrowLeft: 35, ArrowUp: 0, ArrowRight: -35, a: 35, w: 0, d: -35 };
+let keyDown = null;
+document.addEventListener("keydown", (e) => {
+  if (e.key === " " || e.key === "Escape") { e.preventDefault(); keyDown = null; stop(); return; }
+  if (e.key in keyAngle && keyDown !== e.key) {
+    e.preventDefault(); keyDown = e.key;
+    startHold(keyAngle[e.key], document.querySelector(`[data-angle="${keyAngle[e.key]}"]`));
+  }
+});
+document.addEventListener("keyup", (e) => { if (e.key === keyDown) { keyDown = null; releaseHold(); } });
+window.addEventListener("blur", releaseHold);
+
+// --- missions -----------------------------------------------------------------
+document.querySelectorAll("[data-mission]").forEach((b) => {
+  b.onclick = () => { releaseHold(); cmd({ action: "mission", text: b.dataset.mission }); };
+});
+
+// --- status polling (5 Hz); also tells the server the page is still here ------
+function chip(el, cls, text) { el.className = "chip " + cls; el.textContent = text; }
+
+function render(s) {
+  state = s;
+  const cam = s.camera, car = s.car, t = car.telemetry;
+  chip($("chip-cam"), cam.link === "connected" ? "ok" : "bad",
+       cam.link === "connected" ? `Camera ${cam.fps} fps` : "Camera: searching");
+  if (car.link === "off") chip($("chip-car"), "", "Car: not used");
+  else if (car.link !== "connected") chip($("chip-car"), "bad", `Car: ${car.via} link down`);
+  else if (t && t.reason === "stale" && s.mode !== "idle")
+    chip($("chip-car"), "bad", "Car: commands not arriving");
+  else if (!t && car.data_link === "off") chip($("chip-car"), "", `Car via ${car.via} (no data)`);
+  else if (!t) chip($("chip-car"), "", "Car: no data (press RST?)");
+  else chip($("chip-car"), "ok", `Car via ${car.via}`);
+  $("link").textContent = car.via ? `${car.via} ${car.detail}` : "–";
+
+  $("camfps").textContent = cam.size ? `${cam.size[0]}×${cam.size[1]}` : "";
+  const tg = s.target;
+  $("tgt").textContent = tg.hue === null ? "none picked"
+    : tg.seen ? `seen ${tg.angle >= 0 ? "+" : ""}${tg.angle.toFixed(0)}°, ${(tg.area * 100).toFixed(1)}% of picture`
+    : "not in view";
+  $("swatch").style.background = tg.rgb ? `rgb(${tg.rgb.join(",")})` : "";
+  $("hint").style.display = tg.hue === null ? "" : "none";
+
+  const following = s.mode === "follow";
+  $("follow").textContent = following ? "Stop following" : "Start following";
+  $("follow").classList.toggle("primary", !following);
+  if (document.activeElement !== $("speed")) {
+    $("speed").value = s.speed; $("speedv").textContent = s.speed.toFixed(2);
+  }
+  $("mode").textContent = { idle: "idle", follow: "following", manual: "manual" }[s.mode] || s.mode;
+  $("lastcmd").textContent = s.last_cmd || "–";
+
+  const r = t ? t.reason : null;
+  $("free").textContent = t ? (t.free_m >= 3.9 ? "> 4 m" : fmt(t.free_m, 2, " m")) : "–";
+  $("reason").textContent = r || "–";
+  $("reason").className = "state " + (r === "ok" ? "ok" : r === "governed" || r === "stale" ? "warn" : r ? "bad" : "");
+  $("vel").textContent = t ? `${fmt(t.v_req)} / ${fmt(t.v_allowed)} m/s` : "–";
+  $("duty").textContent = t ? `${fmt(t.duty[0])} / ${fmt(t.duty[1])}` : "–";
+  $("stopd").textContent = t ? fmt(t.stop_m, 2, " m") : "–";
+  $("ebrk").textContent = t ? String(t.ebrakes) : "–";
+  $("lat").textContent = t ? fmt(t.brake_lat_ms, 1, " ms") : "–";
+  $("loop").textContent = t ? `${fmt(t.exec_us, 0, " µs")} every ${fmt(t.period_us / 1000, 1, " ms")}` : "–";
+
+  const ev = s.events.map((e) => new Date(e.t * 1000).toLocaleTimeString() + "  " + e.text);
+  const lines = car.lines.map((l) => "car> " + l);
+  const text = ev.concat(lines.slice(-6)).join("\n");
+  if ($("log").textContent !== text) { $("log").textContent = text; $("log").scrollTop = 1e9; }
+}
+
+let failures = 0;
+async function poll() {
+  try {
+    const r = await fetch("/status", { cache: "no-store" });
+    render(await r.json());
+    if (failures > 0) { $("img").src = "/video?" + Date.now(); }   // reattach video after an outage
+    failures = 0;
+    $("banner").style.display = "none";
+    chip($("chip-server"), "ok", "App");
+  } catch (e) {
+    failures++;
+    if (failures > 2) {
+      $("banner").style.display = "block";
+      chip($("chip-server"), "bad", "App offline");
+    }
+  }
+  setTimeout(poll, 200);
+}
+poll();
+</script>
+</body>
+</html>

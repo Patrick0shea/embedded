@@ -162,6 +162,31 @@ stale-command timer never fires. On exit it sends a stop.
 Steering uses a relative heading offset streamed every frame, so a held
 offset is a continuous turn and =x= returns to straight-ahead.
 
+Both senders send one =STOP= first: the car drops =DRIVE= packets whose
+=seq= is not newer than the last packet it saw, and a sender's =seq=
+restarts at 1 each run, so without it a restarted sender would be ignored
+until the car is reset. A =STOP= always passes and resets the car's counter.
+
+*** Web app (camera + follow + controls)
+=host/app/server.py= is the second sender: a browser page with the camera
+video, colour following, drive buttons, missions and the car's telemetry.
+It builds its packets with =tools/rc_sender.py='s =PACKET= and =Sender=, so
+the two senders share one copy of the wire format.
+
+The camera module only exists on its own access point (=ELEGOO-...=, camera
+at =192.168.4.1=). For the laptop to reach the camera and the car at once,
+the car joins that same network: set =RC_WIFI_SSID= to the camera's network
+name (and =RC_WIFI_PASS= to its password, or =""= if it is open). Then:
+
+#+begin_src sh
+  # laptop joined to ELEGOO-...; car IP from its "rc: joined ..." log line
+  python3 host/app/server.py --car-ip <car-ip> --port <usb-port>
+#+end_src
+
+=--port= is optional with =--car-ip=: it only carries the =T ...= telemetry
+lines back to the page (the UDP link is command-only). Without =--car-ip=
+the app sends the console's typed commands over USB instead.
+
 ** Build and flash
 :PROPERTIES:
 :CUSTOM_ID: build-and-flash
