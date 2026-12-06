@@ -24,10 +24,10 @@
 
 /* ---- link configuration (override with -D at build time) ----------------- */
 #ifndef RC_WIFI_SSID
-#define RC_WIFI_SSID "car-net"       /* EDIT: the network the car joins       */
+#define RC_WIFI_SSID "ELEGOO-E48C05F9D108" /* the camera module's own Wi-Fi (open) */
 #endif
 #ifndef RC_WIFI_PASS
-#define RC_WIFI_PASS "changeme123"   /* EDIT: its password ("" = open)        */
+#define RC_WIFI_PASS ""              /* the camera network has no password    */
 #endif
 #ifndef RC_UDP_PORT
 #define RC_UDP_PORT 5005             /* laptop -> car datagrams land here     */
