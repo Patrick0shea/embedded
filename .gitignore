@@ -10,3 +10,6 @@ sdkconfig.old
 compile_commands.json
 /.direnv/
 .dir-locals.el
+
+# Python
+__pycache__/
