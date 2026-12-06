@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Web app for the car: live camera, car data and controls in a browser.
 
+    # commands over Wi-Fi (the team's UDP protocol, docs/rc-link.org),
+    # car data over USB:
+    python3 host/app/server.py --car-ip 192.168.4.3 --port /dev/cu.usbserial-1140
+    # everything over USB (text commands, no Wi-Fi needed on the car):
     python3 host/app/server.py --port /dev/cu.usbserial-1140
     python3 host/app/server.py --no-car          # camera and vision only
 
@@ -11,20 +15,24 @@ What runs where:
 
     camera (own Wi-Fi) --JPEG--> this server: find the chosen colour,
                                  draw the box, serve the video to the page
-    browser page  <--/status, /video--  server  --"drive ..."/"stop"--> FireBeetle
+    browser page  <--/status, /video--  server  --rc_packet_t (UDP)----> FireBeetle
                   --/cmd, /pick------>          <--"T ..." telemetry---  (USB serial)
 
+With --car-ip the commands go over Wi-Fi as rc_link packets (the car joins
+the camera's ELEGOO-... network, set in main/rc_link.h); without it they go
+over USB as the console's typed commands. Car data comes over USB either way.
+
 Losing a link always ends in the car stopping:
-  * USB unplugged     the car gets no more commands and stops itself after
-                      0.5 s (firmware stale-command stop); this server keeps
-                      retrying the port and shows "car: disconnected".
+  * commands stop     (USB unplugged, Wi-Fi dropped, laptop asleep) the car
+                      stops itself after 0.5 s (firmware stale-command stop);
+                      the page shows it and this server keeps retrying.
   * page closed       the server stops driving if the page has not polled
                       for 1.5 s.
   * camera lost       no target, so following sends stop; the server keeps
                       reconnecting to the camera.
 
-The car link is the CarLink class. Mikey's messaging protocol can replace it:
-the rest of the app only calls drive(), stop(), send(), info() and close().
+The car links are SerialLink (USB) and WifiLink (UDP). The rest of the app
+only calls drive(), stop(), send(), info(), close() and .connected.
 
 Only one program can use the USB port: close `screen` / `idf.py monitor`
 first. Needs only the Python packages follow.py already uses
@@ -47,6 +55,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "camera"))
 import view                                            # noqa: E402
 from follow import ColourTarget, speed_for, steer      # noqa: E402
+sys.path.insert(0, os.path.join(HERE, "..", "..", "tools"))
+import rc_sender as rc                                 # noqa: E402  (wire format)
 
 try:
     import serial                                      # pyserial
@@ -58,6 +68,7 @@ PAGE_TIMEOUT_S = 1.5     # stop driving if the page stops polling for this long
 HOLD_TIMEOUT_S = 0.35    # manual drive: page re-sends while a button is held
 TARGET_MAX_AGE_S = 0.5   # older detections count as "target lost"
 ECHO = re.compile(r"^(drive|stop|square|straight|go)\b")   # firmware echoes typed commands
+JOINED = re.compile(r"joined (\S+), ip ([\d.]+), listening udp/(\d+)")   # rc_link.c log
 REASONS = {"ok", "governed", "EBRAKE", "stale", "BUMPER", "calib"}
 # Commands the page may send as-is (the firmware's own command language).
 MISSION = re.compile(r"^(stop|square \d+(\.\d+)?( \d+(\.\d+)?)?|"
@@ -102,9 +113,10 @@ def parse_telemetry(line):
 
 
 # ---------------------------------------------------------------------------
-# Link to the car over USB serial, reconnecting by itself.
+# Link to the car over USB serial, reconnecting by itself. Carries the
+# telemetry; also carries the commands when there is no Wi-Fi link.
 # ---------------------------------------------------------------------------
-class CarLink:
+class SerialLink:
     def __init__(self, port, events):
         self.port, self.events = port, events
         self.ser = None
@@ -150,6 +162,10 @@ class CarLink:
                             self.telemetry, self.t_rx = parse_telemetry(text[i:]), time.monotonic()
                         elif text and not ECHO.match(text):
                             self.lines.append(text)
+                            j = JOINED.search(text)
+                            if j:
+                                log_event(self.events, f"car joined Wi-Fi {j.group(1)} "
+                                          f"as {j.group(2)} (use --car-ip {j.group(2)})")
             except (OSError, serial.SerialException):
                 pass
             with self.lock:
@@ -185,7 +201,8 @@ class CarLink:
     def info(self):
         age = time.monotonic() - self.t_rx if self.t_rx else None
         return {"link": "connected" if self.connected else "disconnected",
-                "port": self.port,
+                "via": "USB", "detail": self.port,
+                "data_link": "connected" if self.connected else "disconnected",
                 "data_age_s": age,
                 "telemetry": self.telemetry if self.connected and age is not None
                              and age < 2.0 else None,
@@ -197,14 +214,88 @@ class CarLink:
         time.sleep(0.15)
 
 
+# ---------------------------------------------------------------------------
+# Commands over Wi-Fi with the team's UDP protocol (main/rc_link.c,
+# docs/rc-link.org). The packet layout comes from tools/rc_sender.py so the
+# two senders cannot drift apart. UDP has no replies, so "connected" only
+# means the laptop can send; whether packets arrive shows up in the
+# telemetry (the car reports "stale" when they stop).
+# ---------------------------------------------------------------------------
+class WifiLink:
+    MISSIONS = [   # console text -> (packet type, value, speed)
+        (re.compile(r"^stop$"), lambda m: (rc.NAV_CMD_STOP, 0.0, 0.0)),
+        (re.compile(r"^square ([\d.]+)(?: ([\d.]+))?$"),
+         lambda m: (rc.NAV_CMD_MISSION_SQUARE, float(m[1]), float(m[2] or 0.3))),
+        (re.compile(r"^straight ([\d.]+) ([\d.]+)$"),
+         lambda m: (rc.NAV_CMD_DRIVE_STRAIGHT, float(m[1]), float(m[2]))),
+        (re.compile(r"^go ([\d.]+)$"),
+         lambda m: (rc.NAV_CMD_DRIVE_UNTIL_BLOCKED, 0.0, float(m[1]))),
+    ]
+
+    def __init__(self, ip, port, events, data=None):
+        self.ip, self.port, self.events = ip, port, events
+        self.data = data                   # SerialLink for telemetry, or None
+        self.sender = rc.Sender(ip, port)
+        self.lock = threading.Lock()
+        self.ok, self.error = True, None
+        # The car drops DRIVE packets whose seq is not newer than the last
+        # packet it saw, and our seq starts again at 1 every run. A STOP
+        # always gets through and resets the car's counter, so start with one.
+        self._packet(rc.NAV_CMD_STOP)
+        log_event(events, f"car: sending commands over Wi-Fi to {ip}:{port}")
+
+    def _packet(self, kind, speed=0.0, heading=0.0, value=0.0):
+        with self.lock:
+            try:
+                self.sender.send(kind, rc.HEADING_REL, speed, heading, value)
+            except OSError as e:          # no route, network down, ...
+                if self.ok:
+                    log_event(self.events, f"car: Wi-Fi send failed ({e}); retrying")
+                self.ok, self.error = False, str(e)
+                return False
+            if not self.ok:
+                log_event(self.events, "car: Wi-Fi sending again")
+            self.ok, self.error = True, None
+            return True
+
+    @property
+    def connected(self):
+        return self.ok
+
+    def send(self, text):
+        for pattern, build in self.MISSIONS:
+            m = pattern.match(text)
+            if m:
+                kind, value, speed = build(m)
+                return self._packet(kind, speed=speed, value=value)
+        return False
+
+    def drive(self, speed, angle_deg):
+        self._packet(rc.NAV_CMD_DRIVE, speed=speed, heading=angle_deg)
+
+    def stop(self):
+        self._packet(rc.NAV_CMD_STOP)
+
+    def info(self):
+        d = self.data.info() if self.data else NoCar().info()
+        d.update(link="connected" if self.ok else "disconnected", via="Wi-Fi",
+                 detail=f"{self.ip}:{self.port}" + (f" ({self.error})" if self.error else ""))
+        return d
+
+    def close(self):
+        self.stop()
+        if self.data:
+            self.data.close()
+
+
 class NoCar:
     """Stand-in when running with --no-car."""
     connected = False
     def send(self, text): return False
     def drive(self, speed, angle_deg): pass
     def stop(self): pass
-    def info(self): return {"link": "off", "port": None, "data_age_s": None,
-                            "telemetry": None, "lines": []}
+    def info(self): return {"link": "off", "via": None, "detail": None, "data_link": "off",
+                            "data_age_s": None, "telemetry": None, "lines": []}
     def close(self): pass
 
 
@@ -284,8 +375,11 @@ class App:
 
         if args.no_car:
             self.car = NoCar()
+        elif args.car_ip:
+            data = SerialLink(args.port, events) if args.port else None
+            self.car = WifiLink(args.car_ip, args.rc_port, events, data)
         else:
-            self.car = CarLink(args.port, events)
+            self.car = SerialLink(args.port, events)
         self.cam = Camera(args.url, args.host, events, self._on_frame)
         threading.Thread(target=self._drive_loop, daemon=True).start()
         threading.Thread(target=self._camera_watch, daemon=True).start()
@@ -532,7 +626,11 @@ def make_handler(app, page_path):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--port", help="FireBeetle serial port, e.g. /dev/cu.usbserial-1140")
+    ap.add_argument("--car-ip", help="send commands over Wi-Fi to this car IP (printed on the "
+                                     "car's console as 'joined ..., ip ...')")
+    ap.add_argument("--rc-port", type=int, default=5005, help="car's UDP port (default %(default)s)")
+    ap.add_argument("--port", help="FireBeetle serial port for car data (and for commands "
+                                   "without --car-ip), e.g. /dev/cu.usbserial-1140")
     ap.add_argument("--no-car", action="store_true", help="camera and vision only")
     ap.add_argument("--host", default=view.DEFAULT_HOST, help="camera IP (default %(default)s)")
     ap.add_argument("--url", help="camera video address (default: find it)")
@@ -547,11 +645,11 @@ def main():
     args = ap.parse_args()
 
     if not args.no_car:
-        if serial is None:
+        if args.port and serial is None:
             print("pyserial is missing: pip install pyserial")
             return 1
-        if not args.port:
-            print("give the car's port, e.g. --port /dev/cu.usbserial-1140 (or use --no-car)")
+        if not args.port and not args.car_ip:
+            print("give the car's --car-ip (Wi-Fi) and/or --port (USB), or use --no-car")
             return 1
 
     events = collections.deque(maxlen=50)

@@ -143,6 +143,7 @@
         <dt>Worst brake delay</dt><dd id="lat">–</dd>
         <dt>Control loop</dt><dd id="loop">–</dd>
         <dt>Last command</dt><dd id="lastcmd">–</dd>
+        <dt>Commands via</dt><dd id="link" style="word-break:break-all">–</dd>
       </dl>
     </section>
 
@@ -247,9 +248,13 @@ function render(s) {
   chip($("chip-cam"), cam.link === "connected" ? "ok" : "bad",
        cam.link === "connected" ? `Camera ${cam.fps} fps` : "Camera: searching");
   if (car.link === "off") chip($("chip-car"), "", "Car: not used");
-  else if (car.link !== "connected") chip($("chip-car"), "bad", "Car: disconnected");
+  else if (car.link !== "connected") chip($("chip-car"), "bad", `Car: ${car.via} link down`);
+  else if (t && t.reason === "stale" && s.mode !== "idle")
+    chip($("chip-car"), "bad", "Car: commands not arriving");
+  else if (!t && car.data_link === "off") chip($("chip-car"), "", `Car via ${car.via} (no data)`);
   else if (!t) chip($("chip-car"), "", "Car: no data (press RST?)");
-  else chip($("chip-car"), "ok", "Car connected");
+  else chip($("chip-car"), "ok", `Car via ${car.via}`);
+  $("link").textContent = car.via ? `${car.via} ${car.detail}` : "–";
 
   $("camfps").textContent = cam.size ? `${cam.size[0]}×${cam.size[1]}` : "";
   const tg = s.target;
