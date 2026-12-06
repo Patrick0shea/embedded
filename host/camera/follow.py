@@ -110,6 +110,7 @@ class ColourTarget:
         print(f"target colour: hue {int(h)} (saturation {int(s)}, brightness {int(v)})")
         if s < 80:
             print("  warning: that colour is quite grey; a strongly coloured object works better")
+        return int(h), int(s), int(v)
 
     def find(self, frame):
         """Return (cx, cy, area_fraction, bbox) of the biggest blob, or None."""
