@@ -10,3 +10,5 @@ sdkconfig.old
 compile_commands.json
 /.direnv/
 .dir-locals.el
+
+**/__pycache__/**
