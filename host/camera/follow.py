@@ -44,7 +44,15 @@ TELEMETRY = re.compile(r"free=([\d.]+).*?\s(ok|governed|EBRAKE|stale|BUMPER|cali
 # ---------------------------------------------------------------------------
 class CarLink:
     def __init__(self, port):
-        self.ser = serial.serial_for_url(port, baudrate=115200, timeout=0.1)
+        self.ser = serial.serial_for_url(port, baudrate=115200, timeout=0.1,
+                                         do_not_open=True)
+        # The FireBeetle's USB chip wires DTR/RTS to the ESP32's reset and
+        # boot pins. Opening the port with them asserted (pyserial's default)
+        # resets the board or leaves it waiting in flashing mode, so the
+        # firmware never runs. Keep both released.
+        self.ser.dtr = False
+        self.ser.rts = False
+        self.ser.open()
         self.free, self.reason = None, "?"
         self._run = True
         threading.Thread(target=self._reader, daemon=True).start()
@@ -209,7 +217,9 @@ def main():
                 "DRIVING" if driving else "STOPPED (space to drive)",
                 f"target {angle:+.0f} deg, speed {speed:.2f} m/s" if hit else
                 ("no target" if target.hue is not None else "click the object"),
-                f"car: free={free:.2f} m  {reason}" if free is not None else f"car: {reason}",
+                f"car: free={free:.2f} m  {reason}" if free is not None else
+                ("car: no data yet (is the firmware running? press RST)" if reason == "?"
+                 else f"car: {reason}"),
             ]
             for i, text in enumerate(lines):
                 cv2.putText(frame, text, (8, 24 + 24 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
