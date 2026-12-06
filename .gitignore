@@ -11,5 +11,4 @@ compile_commands.json
 /.direnv/
 .dir-locals.el
 
-# Python
-__pycache__/
+**/__pycache__/**

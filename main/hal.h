@@ -13,8 +13,9 @@
 
 #include <stdint.h>
 
-/* Bring up all peripherals. */
-void hal_init(void);
+/* Bring up all peripherals. (Named hal_board_init, not hal_init, to avoid a
+ * symbol clash with the WiFi driver's internal hal_init in libpp.a.) */
+void hal_board_init(void);
 
 /* ---- drive motors ------------------------------------------------------ */
 /* Signed duty per side, -1..+1 (positive = forward). 0 = short brake. */

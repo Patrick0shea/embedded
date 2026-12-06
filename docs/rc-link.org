@@ -1,0 +1,177 @@
+* Remote-control link: WiFi/UDP command streaming
+:PROPERTIES:
+:CUSTOM_ID: remote-control-link-wifi-udp-command-streaming
+:END:
+A laptop drives the car over WiFi by streaming command datagrams to the
+firmware. The link is deliberately *super-lightweight*: connectionless UDP,
+one fixed-size packet per command, no handshake and no retransmit. It reuses
+the machinery the firmware already has, so it adds one task and one socket.
+
+Files: =main/rc_link.h= (wire format + config), =main/rc_link.c= (the task),
+=tools/rc_sender.py= (the laptop side). Core pinning lives in =main/main.c=
+and =sdkconfig.defaults=.
+
+** How it works
+:PROPERTIES:
+:CUSTOM_ID: how-it-works
+:END:
+The firmware already had a clean producer/consumer seam: the console
+=host_task= parses typed commands into a =nav_cmd_t= and pushes them onto
+=command_q=; the realtime =control_task= drains that queue each tick. The
+remote link is simply a *second producer* on the same queue.
+
+#+begin_example
+  host_task  ──┐
+               ├──▶  command_q  ──▶  control_task  ──▶  HAL ──▶ motors
+  rc_link_task ┘     (nav_cmd_t)     (realtime)
+#+end_example
+
+A FreeRTOS queue is the cross-core hand-off. On the ESP32 SMP kernel
+=xQueueSend= / =xQueueReceive= are protected by an internal spinlock, so a
+task on CORE_1 can safely push a =nav_cmd_t= that a task on CORE_0 pops —
+no extra locking and no shared mutable state. The control task cannot tell
+whether a command came from the console or the radio.
+
+=rc_link_task= does three things forever:
+
+1. receive one UDP datagram (=recvfrom=),
+2. validate and decode it into a =nav_cmd_t=,
+3. =xQueueSend(command_q, &cmd, 0)= — enqueue without ever blocking.
+
+Because it never blocks and never retransmits, a dropped packet is just one
+missed set-point. If packets stop arriving entirely, the firmware's existing
+stale-command safety (=cmd_timeout_s=, 0.5 s → =SAFE_STALE_CMD=) stops the
+car on its own. The link is best-effort by design; safety does not depend on
+it.
+
+** Wire format
+:PROPERTIES:
+:CUSTOM_ID: wire-format
+:END:
+One command per UDP datagram, little-endian (ESP32 and x86 are both LE),
+packed, 29 bytes. The C struct =rc_packet_t= (=main/rc_link.h=) and the
+Python =struct= format in =tools/rc_sender.py= must stay byte-for-byte in
+sync.
+
+| field         | C type     | bytes | notes                                   |
+|---------------+------------+-------+-----------------------------------------|
+| =magic=       | =uint16_t= |     2 | =RC_MAGIC= (0x4352), byte-order check   |
+| =version=     | =uint8_t=  |     1 | =RC_VERSION=                            |
+| =type=        | =uint8_t=  |     1 | =nav_cmd_type_t=                        |
+| =mode=        | =uint8_t=  |     1 | =heading_mode_t= (DRIVE only)           |
+| =seq=         | =uint32_t= |     4 | monotonic; drops reordered DRIVE packets |
+| =t_sent_us=   | =int64_t=  |     8 | sender timestamp (µs)                   |
+| =speed=       | =float=    |     4 | m/s                                     |
+| =heading_deg= | =float=    |     4 | degrees, + = left, interpreted per mode |
+| =value=       | =float=    |     4 | mission parameter (e.g. side length, m) |
+
+Python format string: =<HBBB I q f f f= (29 bytes).
+
+=magic= and =version= let the receiver reject stray or mismatched datagrams
+cheaply. =seq= must increase monotonically; the task keeps only the newest
+streamed =DRIVE= set-point and discards reordered or duplicate ones, while
+one-shot commands (stop, missions) always pass through.
+
+*Timestamp caveat:* =t_sent_us= is the /sender's/ clock. Without clock
+sync between laptop and car it is a sender tag for ordering, not a true
+one-way latency.
+
+** Core pinning
+:PROPERTIES:
+:CUSTOM_ID: core-pinning
+:END:
+The goal is to keep CORE_0 for hard-realtime work only and put everything
+that can block or burst on CORE_1. Tasks are created with
+=xTaskCreatePinnedToCore= in =app_main=:
+
+| task        | prio | core             | role                                  |
+|-------------+------+------------------+---------------------------------------|
+| =control=   |   20 | CORE_0 (PRO_CPU) | 100 Hz heading-hold + safety + motors |
+| =ranging=   |   18 | CORE_0 (PRO_CPU) | HC-SR04 trigger/echo, pan servo       |
+| =rc=        |   10 | CORE_1 (APP_CPU) | WiFi/UDP remote link                  |
+| =host=      |   10 | CORE_1 (APP_CPU) | console command parsing               |
+| =telemetry= |    5 | CORE_1 (APP_CPU) | status printing (may block on UART)   |
+
+=core_id= is =0= for PRO_CPU and =1= for APP_CPU. The control-tick, echo and
+bumper ISRs are registered from =app_main= (which runs on CORE_0), so they
+fire on CORE_0 next to the control task that consumes them.
+
+*The gotcha:* the WiFi driver and the lwIP TCP/IP task default to CORE_0.
+Pinning =rc= to CORE_1 does not move the stack that feeds it, so WiFi work
+would still land on CORE_0 and inject jitter into the control loop. To
+genuinely reserve CORE_0, =sdkconfig.defaults= moves the stack to CORE_1:
+
+#+begin_src conf
+  CONFIG_ESP_WIFI_TASK_CORE_ID=1
+  CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU1=y
+#+end_src
+
+*Simulation caveat:* QEMU's ESP32 is effectively single-core, so pinning
+compiles and runs but does not show true parallel isolation. Validate the
+jitter benefit on hardware using the scope pin (=SCOPE_GPIO 23=), comparing
+the =per=/=exec= figures in telemetry before and after.
+
+** Symbol clash with the WiFi blob
+:PROPERTIES:
+:CUSTOM_ID: symbol-clash-with-the-wifi-blob
+:END:
+Adding =esp_wifi= to the link exposes a name collision: the WiFi blob
+(=libpp.a=, =hal_mac.o=) defines a global =hal_init=, the same name the board
+HAL used. The firmware will not link ("multiple definition of =hal_init=")
+until ours is renamed. The HAL bring-up function is therefore
+=hal_board_init()=, not =hal_init()=. Keep project HAL symbols namespaced to
+avoid clashing with the fixed names inside the WiFi/BT blobs.
+
+** Configuration
+:PROPERTIES:
+:CUSTOM_ID: configuration
+:END:
+Set in =main/rc_link.h= (or override with =-D= at build time):
+
+| macro          | default        | meaning                            |
+|----------------+----------------+------------------------------------|
+| =RC_WIFI_SSID= | ="car-net"=    | network the car joins (STA mode)   |
+| =RC_WIFI_PASS= | ="changeme123"= | its password (="" = open)         |
+| =RC_UDP_PORT=  | =5005=         | port the car listens on            |
+
+The car runs as a WiFi *station*: it joins an existing network (e.g. a phone
+hotspot or the laptop's). On associating it logs its IP and the listen port
+to the console; feed that IP to the laptop sender.
+
+** Laptop side
+:PROPERTIES:
+:CUSTOM_ID: laptop-side
+:END:
+=tools/rc_sender.py= is a keyboard teleop. It holds a current set-point and
+streams it at a fixed rate (default 20 Hz) so the car keeps driving and the
+stale-command timer never fires. On exit it sends a stop.
+
+#+begin_src sh
+  ./tools/rc_sender.py <car-ip> [--port 5005] [--rate 20]
+#+end_src
+
+| key     | action                                     |
+|---------+--------------------------------------------|
+| =w= / =s= | faster / slower (forward is +)           |
+| =a= / =d= | steer left / right (relative heading)    |
+| =x=     | straighten (heading offset → 0)            |
+| =space= | stop and hold                              |
+| =g=     | drive until blocked, at the current speed  |
+| =q=     | quit (sends stop)                          |
+
+Steering uses a relative heading offset streamed every frame, so a held
+offset is a continuous turn and =x= returns to straight-ahead.
+
+** Build and flash
+:PROPERTIES:
+:CUSTOM_ID: build-and-flash
+:END:
+#+begin_src sh
+  # set RC_WIFI_SSID / RC_WIFI_PASS in main/rc_link.h first
+  idf.py build
+  idf.py -p <port> flash monitor
+#+end_src
+
+The =sdkconfig.defaults= core-affinity keys are merged on build; no
+=rm -rf build= is needed unless switching ESP-IDF installs (see
+=docs/= notes on the dual-IDF hazard).

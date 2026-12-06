@@ -7,3 +7,11 @@ CONFIG_IDF_TARGET="esp32"
 
 # gpio_get_level() is called from the IRAM echo-edge ISR.
 CONFIG_GPIO_CTRL_FUNC_IN_IRAM=y
+
+# Core isolation for the realtime control loop.
+# control + ranging tasks are pinned to CORE_0 (PRO_CPU) in app_main; the
+# remote-control (WiFi/UDP) task and the console/telemetry tasks live on
+# CORE_1 (APP_CPU). The WiFi driver and lwIP tasks default to CORE_0, which
+# would steal cycles from the control loop, so move them to CORE_1 too.
+CONFIG_ESP_WIFI_TASK_CORE_ID=1
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU1=y
