@@ -104,14 +104,32 @@ static bool              s_isr_service;
 /* Set-up                                                                 */
 /* ====================================================================== */
 
+/**
+ * Initialize PWM components for motor, servo and channels.
+ *
+ * The motor's L and R control pins and the servo's control pin:
+ *
+ *  - Constructs LEDC timer configuraiton.
+ *  - Constructs LEDC channel configuration.
+ *  - Sets up LEDC channels for the motor and servo.
+ *
+ * For more details, see the espressif documentation:
+ *  Timer Configuration: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/ledc.html#ledc-api-configure-timer
+ *  Channel Configuration: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/ledc.html#ledc-api-configure-channel
+ *  PWM Signal: https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/peripherals/ledc.html#ledc-api-change-pwm-signal
+ *
+ * */
 static void pwm_init(void)
 {
+    // LEDC_TIMER_0 - Associated with the motor.
     const ledc_timer_config_t motor_t = {
         .speed_mode = LEDC_LOW_SPEED_MODE, .timer_num = LEDC_TIMER_0,
         .duty_resolution = MOTOR_PWM_BITS, .freq_hz = MOTOR_PWM_HZ,
         .clk_cfg = LEDC_AUTO_CLK,
     };
     ESP_ERROR_CHECK(ledc_timer_config(&motor_t));
+
+    // LEDC_TIMER_1 - Associated with the servo.
     const ledc_timer_config_t servo_t = {
         .speed_mode = LEDC_LOW_SPEED_MODE, .timer_num = LEDC_TIMER_1,
         .duty_resolution = LEDC_TIMER_16_BIT, .freq_hz = SERVO_HZ,
@@ -119,6 +137,8 @@ static void pwm_init(void)
     };
     ESP_ERROR_CHECK(ledc_timer_config(&servo_t));
 
+    // Configuration for channels for the motor's L and R speed control
+    // pins, and for the servo pan.
     const ledc_channel_config_t ch[] = {
         { .gpio_num = PIN_MOTOR_PWM_L, .speed_mode = LEDC_LOW_SPEED_MODE,
           .channel = CH_MOTOR_L, .timer_sel = LEDC_TIMER_0, .duty = 0 },
@@ -151,9 +171,16 @@ static bool attach_imu(i2c_master_bus_handle_t bus, uint8_t addr)
     return i2c_master_bus_add_device(bus, &dev, &s_imu) == ESP_OK;
 }
 
-/* Find and configure whichever gyro this shield revision carries. */
+/**
+ * Initialize the IMU (Inertial Measurement Unit).
+ * */
 static void imu_init(void)
 {
+    // Construct master bus configuration.
+    // Master bus uses the i2c (Inter-Integrated Circuit) serial protocol
+    // so this initilaization invoves.
+    // SDA - serial data line
+    // SCL - serial clock line
     const i2c_master_bus_config_t bus_cfg = {
         .clk_source = I2C_CLK_SRC_DEFAULT, .i2c_port = I2C_NUM_0,
         .sda_io_num = PIN_I2C_SDA, .scl_io_num = PIN_I2C_SCL,
@@ -167,8 +194,9 @@ static void imu_init(void)
         return;
     }
 
-    static const uint8_t mpu_addr[] = { 0x68, 0x69 };
-    static const uint8_t qmi_addr[] = { 0x6B, 0x6A };
+
+    static const uint8_t mpu_addr[] = { 0x68, 0x69 }; // motion processing unit
+    static const uint8_t qmi_addr[] = { 0x6B, 0x6A }; // QMI8658 - 6 axis IMU.
     uint8_t id = 0;
 
     for (size_t i = 0; i < 2 && s_imu_kind == IMU_NONE; i++) {
@@ -231,6 +259,7 @@ void hal_init(void)
     ESP_ERROR_CHECK(gpio_config(&out));
     gpio_set_level(PIN_US_TRIG, 0);
     gpio_set_level(PIN_MOTOR_STBY, 1);            /* driver active: 0 duty = brake */
+
 
     pwm_init();
     imu_init();

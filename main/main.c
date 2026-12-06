@@ -121,8 +121,9 @@ static void control_task(void *arg)
     int64_t  last_start = 0;
 
     for (;;) {
-        uint32_t bits = 0;
-        xTaskNotifyWait(0, UINT32_MAX, &bits, portMAX_DELAY);
+        uint32_t bits = 0; // notification value
+
+        xTaskNotifyWait(0, UINT32_MAX, &bits, portMAX_DELAY); // block until control_task receives a task notification
 
         gpio_set_level(SCOPE_GPIO, 1);             /* timing evidence: HIGH */
         const int64_t now = esp_timer_get_time();
@@ -130,9 +131,12 @@ static void control_task(void *arg)
             period_max = (uint32_t)(now - last_start);
         last_start = now;
 
+        // range queue consumer
         range_reading_t r;
         while (xQueueReceive(s_range_q, &r, 0) == pdTRUE)
             app_on_range(&s_app, &r, now);
+
+        // command queue consumer
         nav_cmd_t c;
         while (xQueueReceive(s_command_q, &c, 0) == pdTRUE)
             app_on_command(&s_app, &c, now);
@@ -340,6 +344,7 @@ void app_main(void)
     };
     ESP_ERROR_CHECK(gpio_config(&scope));
 
+    // initialize the hardware abstraction layer.
     hal_init();
 
     xTaskCreate(control_task,   "control",   4096, NULL, PRIO_CONTROL, &s_control_task);
