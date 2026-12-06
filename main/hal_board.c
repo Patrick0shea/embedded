@@ -10,7 +10,7 @@
  * DRV8835 motor driver and either an MPU6050 or a QMI8658C gyro. Both
  * drivers take one direction pin + one PWM pin per side here (the DRV8835
  * simply ignores STBY); the gyro is detected at start-up. Nothing in
- * hal_init() aborts if a part is missing, so the board still boots and
+ * hal_board_init() aborts if a part is missing, so the board still boots and
  * logs what it found while the car is being wired up.
  *
  * Still to confirm on the real car (bring-up steps in docs/hardware.org):
@@ -249,7 +249,7 @@ static void isr_service(void)
         s_isr_service = gpio_install_isr_service(0) == ESP_OK;
 }
 
-void hal_init(void)
+void hal_board_init(void)
 {
     const gpio_config_t out = {
         .pin_bit_mask = (1ULL << PIN_MOTOR_DIR_L) | (1ULL << PIN_MOTOR_DIR_R) |

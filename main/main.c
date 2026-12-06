@@ -6,13 +6,18 @@
  * no ESP-IDF dependencies. This file only moves data between interrupts,
  * queues, that logic and the HAL.
  *
- * Tasks (priority high -> low):
- *   control    20  100 Hz, woken by the control-timer ISR or the bumper ISR;
- *                  heading-hold + safety + navigator, drives the motors
- *   ranging    18  every 60 ms: trigger the HC-SR04, wait for the echo ISR,
- *                  queue the reading, step the pan servo
- *   host       10  parses console commands (later: the laptop link)
- *   telemetry   5  prints status and timing evidence (data out)
+ * Tasks (priority high -> low; CORE_0 = realtime, CORE_1 = everything else):
+ *   control    20  CORE_0  100 Hz, woken by the control-timer ISR or the
+ *                  bumper ISR; heading-hold + safety + navigator, drives motors
+ *   ranging    18  CORE_0  every 60 ms: trigger the HC-SR04, wait for the echo
+ *                  ISR, queue the reading, step the pan servo
+ *   rc         10  CORE_1  WiFi/UDP remote link: decodes datagrams from the
+ *                  laptop into commands (see rc_link.c)
+ *   host       10  CORE_1  parses console commands
+ *   telemetry   5  CORE_1  prints status and timing evidence (data out)
+ *
+ * Both the console (host) and the remote link (rc) produce the same
+ * nav_cmd_t onto command_q; the control task cannot tell them apart.
  *
  * Interrupts (all short, IRAM, FromISR APIs only):
  *   control tick   timer alarm      -> task notify bit to control
@@ -40,6 +45,7 @@
 #include "car_config.h"
 #include "hal.h"
 #include "ranger.h"
+#include "rc_link.h"
 
 
 static const char *TAG = "car";
@@ -48,7 +54,18 @@ static const char *TAG = "car";
 #define PRIO_CONTROL   20   /* hard real-time: never starved by anything below */
 #define PRIO_RANGING   18   /* obstacle data feeds the emergency brake         */
 #define PRIO_HOST      10   /* command parsing; tolerates delay                */
+#define PRIO_RC        10   /* remote-control link; tolerates delay            */
 #define PRIO_TELEM      5   /* printing; may lag or drop samples               */
+
+/* ---- core affinity -------------------------------------------------------
+ * CORE_0 (PRO_CPU) is reserved for the realtime loop: the control and
+ * ranging tasks, plus the control-tick/echo/bumper ISRs (registered from
+ * app_main, which runs on CORE_0). Everything that can block or burst -- the
+ * WiFi/UDP remote link, console parsing, telemetry printing -- runs on
+ * CORE_1 (APP_CPU). The WiFi/lwIP stack is moved to CORE_1 in
+ * sdkconfig.defaults so it does not disturb CORE_0. */
+#define CORE_RT     0   /* PRO_CPU: realtime                                   */
+#define CORE_AUX    1   /* APP_CPU: link + console + telemetry                 */
 
 #define SCOPE_GPIO     23   /* Firebeetle "MOSI" pin: high during control (scope) */
 
@@ -345,12 +362,21 @@ void app_main(void)
     ESP_ERROR_CHECK(gpio_config(&scope));
 
     // initialize the hardware abstraction layer.
-    hal_init();
+    hal_board_init();
 
-    xTaskCreate(control_task,   "control",   4096, NULL, PRIO_CONTROL, &s_control_task);
-    xTaskCreate(ranging_task,   "ranging",   3072, NULL, PRIO_RANGING, &s_ranging_task);
-    xTaskCreate(host_task,      "host",      4096, NULL, PRIO_HOST,    NULL);
-    xTaskCreate(telemetry_task, "telemetry", 4096, NULL, PRIO_TELEM,   NULL);
+    /* CORE_0: hard-realtime loop */
+    xTaskCreatePinnedToCore(control_task, "control", 4096, NULL,
+                            PRIO_CONTROL, &s_control_task, CORE_RT);
+    xTaskCreatePinnedToCore(ranging_task, "ranging", 3072, NULL,
+                            PRIO_RANGING, &s_ranging_task, CORE_RT);
+
+    /* CORE_1: remote link + console + telemetry (may block/burst) */
+    xTaskCreatePinnedToCore(rc_link_task,   "rc",        4096, s_command_q,
+                            PRIO_RC,    NULL, CORE_AUX);
+    xTaskCreatePinnedToCore(host_task,      "host",      4096, NULL,
+                            PRIO_HOST,  NULL, CORE_AUX);
+    xTaskCreatePinnedToCore(telemetry_task, "telemetry", 4096, NULL,
+                            PRIO_TELEM, NULL, CORE_AUX);
 
     /* ISRs only after the tasks they notify exist */
     hal_ultrasonic_init(on_echo_edge, NULL);
