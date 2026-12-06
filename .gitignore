@@ -1,5 +1,6 @@
 # ESP-IDF / CMake build artifacts
 build/
+build-test*/
 sdkconfig
 sdkconfig.old
 
@@ -8,3 +9,4 @@ sdkconfig.old
 .cache/
 compile_commands.json
 /.direnv/
+.dir-locals.el
