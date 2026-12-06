@@ -1,0 +1,53 @@
+* V1
+
+** DONE *Multiple prioritised tasks.*
+At least three FreeRTOS tasks running at
+clearly different priorities. You must be able to explain and justify
+each priority choice.
+
+
+*** DONE 3 Tasks ([[https://github.com/Patrick0shea/embedded/blob/car-firmware/main/main.c#L315-L318][here]])
+*** DONE Each has a different priority ([[https://github.com/Patrick0shea/embedded/blob/car-firmware/main/main.c#L47-L51][here]]).
+*** TODO Justify each
+| *Task*         | *Priority* | *Handler*        | *Justification of Priority*                           |
+| +++            |  +++++++++ | ++++++++++++++++ | ++++++++++++++++                                      |
+| ~PRIO_CONTROL~ |         20 | [[https://github.com/Patrick0shea/embedded/blob/car-firmware/main/main.c#L116-L161][~control_task~]]   |                                                       |
+| ~PRIO_RANGING~ |         18 | [[https://github.com/Patrick0shea/embedded/blob/car-firmware/main/main.c#L167-L196][~ranging_task~]]   |                                                       |
+| ~PRIO_HOST~    |         10 | [[https://github.com/Patrick0shea/embedded/blob/car-firmware/main/main.c#L202-L236https://github.com/Patrick0shea/embedded/blob/car-firmware/main/main.c#L202-L236][~host_task~]]      | Handles commands (stop, square, straight, go, drive). |
+| ~PRIO_TELEM~   |          5 | [[https://github.com/Patrick0shea/embedded/blob/car-firmware/main/main.c#L248-L267][~telemetry_task~]] |                                                       |
+
+** DONE *Interrupt service routines.*
+At least one ISR (e.g. button, timer,
+sensor or UART). ISRs must be kept short, with processing deferred to
+a task using a queue, semaphore or task notification (the FromISR
+APIs).
+
+
+** DONE *Inter-task communication.*
+Data must move between tasks using queues,
+including at least one bi-directional exchange (e.g. commands in,
+status/data out).
+
+Task communication is done over the queues.
+
+** TODO *Real-time control.*
+The system must perform real-time data
+acquisition and control, and this must keep working correctly at all
+times, regardless of what else the system is doing.
+** DONE *Sensor or actuator interface.*
+The system must interface to at least
+one electronic sensor or actuator (e.g. an LED). Sensors can be
+connected by GPIO, SPI or I2C, or read using the ADC.
+** TODO *External interface.*
+The device must communicate with an external
+host (laptop or phone) over USB serial, Bluetooth or WiFi, using a
+simple protocol your team designs (binary message format, JSON,
+etc.). The host must be able to display data and send commands (e.g.
+start, stop, change a setpoint). Real-time control must continue
+correctly whether or not the host is connected, and the device should
+tolerate disconnects and reconnects.
+** TODO *Evidence of timing.* You must show evidence that your system meets
+its timing requirements, for example by toggling a GPIO pin and
+measuring it with a logic analyser or oscilloscope, logging task
+timing, or showing that control deadlines are still met when a
+low-priority task is deliberately overloaded.
