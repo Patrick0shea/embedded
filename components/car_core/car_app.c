@@ -26,7 +26,8 @@ void app_on_range(car_app_t *a, const range_reading_t *r, int64_t now_us)
 void app_on_command(car_app_t *a, const nav_cmd_t *cmd, int64_t now_us)
 {
     nav_command(&a->nav, cmd, &a->est, now_us);
-    safety_clear_latches(&a->safety);
+    if (cmd->type == NAV_CMD_STOP)
+        safety_clear_latches(&a->safety);
 }
 
 motor_cmd_t app_control_step(car_app_t *a, int64_t now_us,
