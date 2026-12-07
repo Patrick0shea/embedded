@@ -7,8 +7,11 @@
 
 float wrap_pi(float a)
 {
-    while (a >  (float)M_PI) a -= 2.0f * (float)M_PI;
-    while (a <= -(float)M_PI) a += 2.0f * (float)M_PI;
+    if (!isfinite(a))
+        return 0.0f;
+    a = remainderf(a, 2.0f * (float)M_PI);
+    if (a <= -(float)M_PI)
+        a += 2.0f * (float)M_PI;
     return a;
 }
 

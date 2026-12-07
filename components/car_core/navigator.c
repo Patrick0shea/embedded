@@ -39,6 +39,10 @@ static void start_mission(navigator_t *n)
 void nav_command(navigator_t *n, const nav_cmd_t *cmd,
                  const estimator_t *e, int64_t now_us)
 {
+    if (cmd->type != NAV_CMD_STOP &&
+        (!isfinite(cmd->speed) || !isfinite(cmd->heading) || !isfinite(cmd->value)))
+        return;
+
     n->t_last_cmd = now_us;
     n->last_seq   = cmd->seq;
 
