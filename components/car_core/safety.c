@@ -221,4 +221,6 @@ float safety_update(safety_t *s, const car_config_t *c, const estimator_t *e,
 void safety_clear_latches(safety_t *s)
 {
     s->bumped = false;
+    if (s->reason == SAFE_BUMPER)
+        s->reason = SAFE_OK;
 }

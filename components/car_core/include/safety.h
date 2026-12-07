@@ -7,7 +7,7 @@
  * after range_memory_s), the estimated speed, the bumper switches and the age of the
  * last remote command. Rules, highest priority first:
  *
- *   bumper       a switch closed -> instant stop, latched until a new command
+ *   bumper       a switch closed -> instant stop, latched until STOP
  *   stale cmd    remote mode and no command for cmd_timeout_s -> stop
  *   e-brake      free distance < d_stop(v) -> brake, latched until stopped
  *                d_stop(v) = v * t_react + d_brake(v) + margin
@@ -78,5 +78,5 @@ float safety_update(safety_t *s, const car_config_t *c, const estimator_t *e,
                     int64_t now_us, uint8_t bumper, float v_request,
                     bool remote_stale);
 
-/* A fresh command was accepted: release the bumper latch. */
+/* Release the bumper latch (called on an explicit STOP command). */
 void  safety_clear_latches(safety_t *s);
