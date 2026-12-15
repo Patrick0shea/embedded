@@ -47,6 +47,14 @@ static const char *TAG = "hal_board";
 #define PIN_SERVO_PAN      4   /* DO   -> D10 pan servo (Z axis)             */
 #define PIN_I2C_SDA       21   /* SDA  -- A4/SDA gyro                        */
 #define PIN_I2C_SCL       22   /* SCL  -- A5/SCL gyro                        */
+
+/* Our final build has no gyro wired (SDA/SCL left free): skip the I2C bus
+ * and the start-up calibration. Set to 1 if a gyro is fitted. Without one,
+ * steering is open-loop: the heading controller sees a yaw of 0, so the
+ * steering effort is proportional to the commanded heading. */
+#ifndef CAR_HAS_GYRO
+#define CAR_HAS_GYRO      0
+#endif
 #define PIN_BATT_ADC      35   /* A3   <- A3  battery divider (ADC1 ch 7)    */
 #define PIN_BUMPER_L      18   /* SCK  <- left bumper switch to GND          */
 #define PIN_BUMPER_R      19   /* MISO <- right bumper switch to GND         */
@@ -262,7 +270,10 @@ void hal_board_init(void)
 
 
     pwm_init();
-    imu_init();
+    if (CAR_HAS_GYRO)
+        imu_init();
+    else
+        ESP_LOGI(TAG, "gyro: not fitted (CAR_HAS_GYRO=0), steering open-loop");
     battery_init();
     isr_service();
     ESP_LOGI(TAG, "board HAL ready, battery %.2f V", (double)hal_battery_volts());
@@ -340,6 +351,11 @@ float hal_gyro_yaw_dps(void)
     default:
         return 0.0f;
     }
+}
+
+bool hal_gyro_present(void)
+{
+    return s_imu_kind != IMU_NONE;
 }
 
 const char *hal_imu_name(void)

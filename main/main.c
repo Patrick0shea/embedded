@@ -371,6 +371,11 @@ static void start_control_timer(void)
 void app_main(void)
 {
     car_config_default(&s_cfg);
+
+    // initialize the hardware abstraction layer first: whether a gyro is
+    // fitted decides if the app spends its first 2 s calibrating one.
+    hal_board_init();
+    s_cfg.gyro_calibrate = hal_gyro_present();
     app_init(&s_app, &s_cfg);
     ESP_LOGI(TAG, "robot car starting: control %.0f Hz, ranging every %.0f ms",
              (double)(1.0f / s_cfg.control_period_s),
@@ -384,9 +389,6 @@ void app_main(void)
         .pin_bit_mask = 1ULL << SCOPE_GPIO, .mode = GPIO_MODE_OUTPUT,
     };
     ESP_ERROR_CHECK(gpio_config(&scope));
-
-    // initialize the hardware abstraction layer.
-    hal_board_init();
 
     /* CORE_0: hard-realtime loop */
     xTaskCreatePinnedToCore(control_task, "control", 4096, NULL,

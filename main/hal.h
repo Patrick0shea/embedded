@@ -11,6 +11,7 @@
  */
 #pragma once
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Bring up all peripherals. (Named hal_board_init, not hal_init, to avoid a
@@ -58,4 +59,7 @@ float hal_battery_volts(void);
 
 /* Which gyro was found at start-up, e.g. "MPU6050 @0x68", or "none". */
 const char *hal_imu_name(void);
+
+/* True if a gyro was found at start-up (see CAR_HAS_GYRO in hal_board.c). */
+bool hal_gyro_present(void);
 
