@@ -254,12 +254,35 @@ static void read_line(char *buf, size_t n)
     putchar('\n');
 }
 
+/* Resource evidence for the report: per-task CPU time and minimum free
+ * stack. Both come from FreeRTOS's own bookkeeping (enabled in
+ * sdkconfig.defaults). The buffer is static so the host task's stack does
+ * not need to hold it. Runs on CORE_1 at host priority, so it never
+ * disturbs the control loop. */
+static void print_stats(void)
+{
+    static char buf[2048];
+
+    vTaskGetRunTimeStats(buf);
+    printf("--- CPU time per task since boot (vTaskGetRunTimeStats) ---\n"
+           "Task            Run time (us)   %%\n%s", buf);
+
+    vTaskList(buf);
+    printf("--- Tasks (vTaskList): state, prio, min free stack (bytes), num, core ---\n"
+           "%s---\n", buf);
+}
+
 static void host_task(void *arg)
 {
     char     line[96];
     uint32_t seq = 0;
     for (;;) {
         read_line(line, sizeof line);
+
+        if (strncmp(line, "stats", 5) == 0) {
+            print_stats();
+            continue;
+        }
 
         nav_cmd_t cmd = { .seq = ++seq, .t_sent_us = esp_timer_get_time() };
         float a = 0, b = 0;
@@ -279,7 +302,8 @@ static void host_task(void *arg)
             cmd.mode    = strncmp(m, "abs", 3) == 0 ? HEADING_ABS : HEADING_REL;
         } else {
             printf("commands: stop | square <side_m> [speed] | straight <m> <speed>\n"
-                   "          go <speed> | drive <speed> <heading_deg> [rel|abs]\n");
+                   "          go <speed> | drive <speed> <heading_deg> [rel|abs]\n"
+                   "          stats   (CPU time and free stack per task)\n");
             continue;
         }
         xQueueSend(s_command_q, &cmd, portMAX_DELAY);
@@ -347,6 +371,11 @@ static void start_control_timer(void)
 void app_main(void)
 {
     car_config_default(&s_cfg);
+
+    // initialize the hardware abstraction layer first: whether a gyro is
+    // fitted decides if the app spends its first 2 s calibrating one.
+    hal_board_init();
+    s_cfg.gyro_calibrate = hal_gyro_present();
     app_init(&s_app, &s_cfg);
     ESP_LOGI(TAG, "robot car starting: control %.0f Hz, ranging every %.0f ms",
              (double)(1.0f / s_cfg.control_period_s),
@@ -360,9 +389,6 @@ void app_main(void)
         .pin_bit_mask = 1ULL << SCOPE_GPIO, .mode = GPIO_MODE_OUTPUT,
     };
     ESP_ERROR_CHECK(gpio_config(&scope));
-
-    // initialize the hardware abstraction layer.
-    hal_board_init();
 
     /* CORE_0: hard-realtime loop */
     xTaskCreatePinnedToCore(control_task, "control", 4096, NULL,

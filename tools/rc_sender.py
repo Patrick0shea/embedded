@@ -94,6 +94,11 @@ def read_key():
 
 def run(host, port, rate):
     sender = Sender(host, port)
+    # The car drops DRIVE packets whose seq is not newer than the last one it
+    # saw, and our seq restarts at 1 every run. A STOP always gets through and
+    # resets the car's counter, so without this a second run would be ignored
+    # until the car is reset.
+    sender.send(NAV_CMD_STOP, HEADING_REL, 0.0, 0.0)
     period = 1.0 / rate
     speed = 0.0
     heading = 0.0  # relative steering offset, degrees
