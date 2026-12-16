@@ -44,6 +44,13 @@ stale-command safety (=cmd_timeout_s=, 0.5 s → =SAFE_STALE_CMD=) stops the
 car on its own. The link is best-effort by design; safety does not depend on
 it.
 
+*Telemetry back.* The =telemetry_task= sends each status line it prints
+(the =T ...= line, 5 Hz, and the =CPU= table every 5 s) to whoever last
+sent a valid packet, through =rc_link_send()= on the same socket. So the
+laptop that drives the car sees its status on battery, without the USB
+cable. Before the first packet arrives nothing is sent. USB still gets every
+line, so plugging the cable in remains the fallback.
+
 ** Wire format
 :PROPERTIES:
 :CUSTOM_ID: wire-format
@@ -161,6 +168,10 @@ stale-command timer never fires. On exit it sends a stop.
 
 Steering uses a relative heading offset streamed every frame, so a held
 offset is a continuous turn and =x= returns to straight-ahead.
+
+Above the set-point it shows the car's latest =T= line; =CPU= tables scroll
+past above that. "no telemetry" means nothing came back for a second: the
+car is not on the network, or the laptop's firewall blocks incoming UDP.
 
 Both senders send one =STOP= first: the car drops =DRIVE= packets whose
 =seq= is not newer than the last packet it saw, and a sender's =seq=
