@@ -1,0 +1,38 @@
+#+title: Architecture
+
+* Hardware Architecture
+
+#+begin_src dot :file hardware-architecture.png :cmdline -Tpng :exports results :results file
+digraph assembly {
+    rankdir=LR;
+    nodesep=0.4;
+    node  [shape=box, style=rounded, fontname="Helvetica"];
+    edge  [fontname="Helvetica", fontsize=10];
+
+    battery [label="Battery\n(2× 18650)"];
+    pcb     [label="PCB\n(Smart Robot shield)"];
+    camera  [label="Camera controller\n(ESP32-WROVER cam)"];
+    esp32   [label="ESP32\n(main controller)"];
+    host    [label="Host application\n(laptop / phone)"];
+    motors  [label="4 × motors"];
+
+    /* power distribution (red) */
+    edge [color="firebrick", fontcolor="firebrick"];
+    battery -> pcb     [label="power"];
+    pcb -> camera      [label="power"];
+    pcb -> motors      [label="drive (DRV8835)"];
+
+    /* control / data (blue, bidirectional) */
+    edge [color="navy", fontcolor="navy", dir=both];
+    pcb   -> esp32     [label="power + I/O"];
+    esp32 -> host      [label="WiFi / USB"];
+}
+#+end_src
+
+** Component datasheets
+- PCB (Smart Robot shield): [[file:~/college/y3s2/embedded-prj/datasheet/ELEGOO Smart Robot Car Kit V4.0 2023.02.01/04 Related chip information/SmartRobot-Shield.pdf][schematic (DRV8835 + MPU6050)]], [[file:~/college/y3s2/embedded-prj/datasheet/ELEGOO Smart Robot Car Kit V4.0 2023.02.01/04 Related chip information/SmartRobot-Shield(TB6612).pdf][TB6612 variant]]
+- Camera controller: [[file:~/college/y3s2/embedded-prj/datasheet/ELEGOO Smart Robot Car Kit V4.0 2023.02.01/04 Related chip information/ESP32-WROVER-Camera-V1.0-Shield.pdf][ESP32-WROVER Camera Shield V1.0]], [[file:~/college/y3s2/embedded-prj/datasheet/ELEGOO Smart Robot Car Kit V4.0 2023.02.01/02 Manual & Main Code & APP/04 Code of Carmer (ESP32)/ESP32-WROVER-Camera/ESP32-WROVER-Camera-V1.2.pdf][camera module V1.2]]
+- ESP32 (main controller): [[file:~/college/y3s2/embedded-prj/datasheet/ELEGOO Smart Robot Car Kit V4.0 2023.02.01/04 Related chip information/ESP32-wrover_datasheet_en.pdf][Espressif ESP32-WROVER]]
+- Motor driver: [[file:~/college/y3s2/embedded-prj/datasheet/ELEGOO Smart Robot Car Kit V4.0 2023.02.01/04 Related chip information/DRV8835_datasheet_en.pdf][Texas Instruments DRV8835]], [[file:~/college/y3s2/embedded-prj/datasheet/ELEGOO Smart Robot Car Kit V4.0 2023.02.01/04 Related chip information/TB6612FNG.pdf][Toshiba TB6612FNG]]
+- Host link protocol: [[file:~/college/y3s2/embedded-prj/datasheet/ELEGOO Smart Robot Car Kit V4.0 2023.02.01/04 Related chip information/Communication protocol for Smart Robot Car.pdf][Communication protocol for Smart Robot Car]]
+- Battery: 2× 18650 Li-ion cells (generic — no kit datasheet)

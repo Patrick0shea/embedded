@@ -3,12 +3,6 @@
 :END:
 #+title: Requirements
 
-* Project examples
-BMS
-HVAC controller
-Traffic light junction cotnroller
-Motor positionig system
-
 * DONE *Multiple prioritised tasks.*
 ** DONE at least three FreeRTOS tasks
 See here [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskCreatePinnedToCore(control_task, "control", 4096, NULL,][here]].

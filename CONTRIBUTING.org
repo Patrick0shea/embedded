@@ -1,0 +1,54 @@
+#+title: Contributing
+
+* Nix Dev Environment
+
+The [[file:flake.nix][nix development shell]] for this project creates your environment.
+Ensure the [[https://nixos.org/download/][nix package manager is instaled]], and flakes are enabled.
+
+Init the nix dev environment with this command:
+
+#+begin_src bash
+nix develop
+#+end_src
+
+* Project Commands
+
+#+begin_important
+NIX ASSUMPTION: All of the subsequent commands assume that you are running them in the nix development shell.
+
+*BUILD PARITY:* If you want to ensure that you have parity between clangd and cmake.
+#+end_important
+
+** Firmware
+
+*Build*
+
+#+begin_src bash
+idf.py build
+#+end_src
+
+*Flash to ESP32*
+#+begin_src bash
+idf.py flash monitor
+#+end_src
+
+** Testing
+
+#+begin_important
+Host unit tests for the plain-C =car_core= logic, built and run with CMake
+from =components/car_core/test=. Each workflow cleans, compiles and runs:
+#+end_important
+
+#+begin_src bash
+cd components/car_core/test
+cmake --workflow --preset test           # Debug build
+cmake --workflow --preset test-asan      # AddressSanitizer + UndefinedBehaviorSanitizer
+cmake --workflow --preset test-release   # Release build (-O3 -DNDEBUG)
+#+end_src
+
+** Clean
+
+#+begin_src bash
+rm -rf build*
+#+end_src
+
