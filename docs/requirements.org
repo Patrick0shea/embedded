@@ -9,30 +9,74 @@ HVAC controller
 Traffic light junction cotnroller
 Motor positionig system
 
-* TODO *Multiple prioritised tasks.*
-** TODO at least three FreeRTOS tasks
-** TODO all FreeRTOS tasks run at different priorities
-** TODO able to explain and justify each priority choice
-* TODO *Interrupt service routines.*
-** TODO At least one ISR (e.g. button, timer, sensor or UART).
-** TODO  ISRs must be kept short.
-** TODO processing deferred to a task using a queue, semaphore or task notification
-** TODO uses the FromISR APIs.
-* TODO *Inter-task communication.*
-** TODO data moves between tasks using queues
-** TODO at least one bi-directional exchange
-* TODO *Real-time control.*
-** TODO system performs real-time data acquisition and control (DAAC)
-** TODO DAAC is kept working correctly at all times, regardless of what the rest of the system is doing
-* TODO *Sensor or actuator interface.*
-** TODO The system must interface to at least one electronic sensor or actuator (e.g. an LED).
-** TODO Sensors can be connected by GPIO, SPI or I2C, or read using the ADC.
-* TODO *External interface.*
-** TODO The device must communicate with an external host (laptop or phone) over USB serial, Bluetooth or WiFi,
-** TODO using a simple protocol your team designs (binary message format, JSON, etc.).
-** TODO The host must be able to display data and send commands (e.g. start, stop, change a setpoint).
-** TODO Real-time control must continue correctly whether or not the host is connected
-** TODO the device should tolerate disconnects and reconnects.
-* TODO *Evidence of timing.*
-** TODO You must show evidence that your system meets its timing requirements
-for example by toggling a GPIO pin and measuring it with a logic analyser or oscilloscope, logging task timing, or showing that control deadlines are still met when a low-priority task is deliberately overloaded.
+* DONE *Multiple prioritised tasks.*
+** DONE at least three FreeRTOS tasks
+See here [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskCreatePinnedToCore(control_task, "control", 4096, NULL,][here]].
+** DONE all FreeRTOS tasks run at different priorities
+Priorities described [[file:~/college/y3s2/embedded-prj/main/main.c::define PRIO_CONTROL 20 /* hard real-time: never starved by anything below */][here]].
+Tasks are dispatched in [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskCreatePinnedToCore(control_task, "control", 4096, NULL,][here]].
+** DONE able to explain and justify each priority choice
+Priorities follow deadline tightness; each is justified by a comment at its [[file:~/college/y3s2/embedded-prj/main/main.c::define PRIO_CONTROL 20 /* hard real-time: never starved by anything below */][definition]]:
+- control = 20 (hard real-time): the 100 Hz loop has the tightest deadline and must never be starved, so it is the highest.
+- ranging = 18: its distance readings feed the emergency brake, so it sits just below control but above everything else.
+- host = 10 and rc = 10: command parsing and the remote link tolerate delay, so they share a middle priority on CORE_1.
+- telemetry = 5: printing is purely informational and may lag or drop samples, so it is lowest.
+The realtime pair runs on CORE_0 while the rest run on CORE_1, so these numbers only order tasks that compete for the same core.
+
+* DONE *Interrupt service routines.*
+** DONE At least one ISR (e.g. button, timer, sensor or UART).
+Tasks wait on information to come over queues. This is the case in [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskNotifyWait(0, UINT32_MAX, NULL, portMAX_DELAY); // block until the next control tick][main.c/control_task]], [[file:~/college/y3s2/embedded-prj/main/main.c::vTaskDelayUntil(&last, period);][timer tasks]].
+** DONE ISRs must be kept short.
+Both ISRs do the minimum and defer all real work to a task. The control-timer ISR [[file:~/college/y3s2/embedded-prj/main/main.c::static bool IRAM_ATTR on_control_tick(gptimer_handle_t timer,][on_control_tick]] only notifies the control task; the echo-edge ISR [[file:~/college/y3s2/embedded-prj/main/main.c::static void IRAM_ATTR on_echo_edge(int level, int64_t t_us, void *arg)][on_echo_edge]] just records the edge timestamp and hands the raw pulse width to the ranging task (the distance maths happens there, not in the ISR). Neither blocks, allocates or does floating-point, and both are =IRAM_ATTR=.
+
+** DONE processing deferred to a task using a queue, semaphore or task notification
+The control task reads from [[file:~/college/y3s2/embedded-prj/main/main.c::static QueueHandle_t s_command_q;][s_command_q]], [[file:~/college/y3s2/embedded-prj/main/rc_link.c::void rc_link_task(void *arg)][rc_link_task]]. It is dispatched [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskCreatePinnedToCore(rc_link_task, "rc", 4096, s_command_q,][here]].
+Tasks wait on information to come over queues. This is the case in [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskNotifyWait(0, UINT32_MAX, NULL, portMAX_DELAY); // block until the next control tick][main.c/control_task]], [[file:~/college/y3s2/embedded-prj/main/main.c::vTaskDelayUntil(&last, period);][timer tasks]].
+** DONE uses the FromISR APIs.
+Both ISRs wake their task with the FromISR API and yield if a higher-priority task was readied: the echo ISR calls [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskNotifyFromISR(s_ranging_task, width, eSetValueWithOverwrite, &hp);][xTaskNotifyFromISR]], the control-timer ISR calls [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskNotifyFromISR(s_control_task, NOTIFY_TICK, eSetBits, &hp);][xTaskNotifyFromISR]].
+
+* DONE *Inter-task communication.*
+** DONE data moves between tasks using queues
+Three FreeRTOS queues carry data between tasks:
+- range_task [[file:~/college/y3s2/embedded-prj/main/main.c::xQueueSend(s_range_q, &r, 0);][sends to]] [[file:~/college/y3s2/embedded-prj/main/main.c::static QueueHandle_t s_range_q;][s_range_q]], the control task [[file:~/college/y3s2/embedded-prj/main/main.c::while (xQueueReceive(s_range_q, &r, 0) == pdTRUE)][receives]].
+- rc_link and host tasks [[file:~/college/y3s2/embedded-prj/main/main.c::static QueueHandle_t s_command_q;][send commands]] to the control task over =s_command_q=.
+- the control task [[file:~/college/y3s2/embedded-prj/main/main.c::if (xQueueSend(s_telemetry_q, &t, 0) == pdTRUE)][hands samples]] to the telemetry task over =s_telemetry_q=.
+** DONE at least one bi-directional exchange
+The WiFi/UDP remote-control link carries data in both directions over one socket.
+The laptop streams drive commands to the car, and [[file:~/college/y3s2/embedded-prj/main/rc_link.c::void rc_link_task(void *arg)][rc_link_task]] records the sender so [[file:~/college/y3s2/embedded-prj/main/rc_link.c::s_peer = src;                       /* telemetry goes back here */][telemetry goes back]] to it.
+The car replies with telemetry via [[file:~/college/y3s2/embedded-prj/main/main.c::rc_link_send(line, strlen(line));          /* Wi-Fi, to the laptop */][rc_link_send]], which [[file:~/college/y3s2/embedded-prj/main/rc_link.c::sendto(sock, buf, len, MSG_DONTWAIT, (const struct sockaddr *)&peer, sizeof peer);][sendto()s]] the stored peer.
+
+* DONE *Real-time control.*
+** DONE system performs real-time data acquisition and control (DAAC)
+A hardware timer ISR [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskNotifyFromISR(s_control_task, NOTIFY_TICK, eSetBits, &hp);][wakes the control task]] at a fixed 100 Hz.
+Acquisition: the HC-SR04 echo is timed in an [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskNotifyFromISR(s_ranging_task, width, eSetValueWithOverwrite, &hp);][ISR]] and the gyro is read each tick ([[file:~/college/y3s2/embedded-prj/main/main.c::const motor_cmd_t out = app_control_step(&s_app, now, hal_gyro_yaw_dps());][hal_gyro_yaw_dps()]]).
+Control: every tick computes a step and [[file:~/college/y3s2/embedded-prj/main/main.c::hal_motor_set(out.left, out.right);][drives the motors]].
+** DONE DAAC is kept working correctly at all times, regardless of what the rest of the system is doing
+The realtime loop is isolated from the rest of the system:
+- [[file:~/college/y3s2/embedded-prj/main/main.c::define PRIO_CONTROL 20 /* hard real-time: never starved by anything below */][highest priority]], so nothing below can starve it.
+- control and ranging are [[file:~/college/y3s2/embedded-prj/main/main.c::xTaskCreatePinnedToCore(control_task, "control", 4096, NULL,][pinned to CORE_0]] while the link, console and telemetry run on CORE_1 (and [[file:~/college/y3s2/embedded-prj/main/main.c::CORE_1 (APP_CPU). The WiFi/lwIP stack is moved to CORE_1 in][WiFi/lwIP is moved off CORE_0]]).
+- the control task never blocks on the rest of the system: queue reads use a [[file:~/college/y3s2/embedded-prj/main/main.c::while (xQueueReceive(s_command_q, &c, 0) == pdTRUE)][zero timeout]] and telemetry is handed off [[file:~/college/y3s2/embedded-prj/main/main.c::/* hand a sample to telemetry; never block the control loop */][without blocking]], dropping samples rather than stalling.
+* DONE *Sensor or actuator interface.*
+** DONE The system must interface to at least one electronic sensor or actuator (e.g. an LED).
+Actuator: the DRV8835 motors are driven by [[file:~/college/y3s2/embedded-prj/main/hal_board.c::void hal_motor_set(float left, float right)][hal_motor_set]] via LEDC PWM.
+Sensors: an HC-SR04 ultrasonic rangefinder and a QMI8658C/MPU6050 gyro ([[file:~/college/y3s2/embedded-prj/main/hal_board.c::float hal_gyro_yaw_dps(void)][hal_gyro_yaw_dps]]).
+** DONE Sensors can be connected by GPIO, SPI or I2C, or read using the ADC.
+All three bus types are used:
+- GPIO: HC-SR04 [[file:~/college/y3s2/embedded-prj/main/hal_board.c::define PIN_US_TRIG 16 /* DI -> D13 HC-SR04 trigger */][trigger]] / echo pins.
+- I2C: the gyro is on the [[file:~/college/y3s2/embedded-prj/main/hal_board.c::const i2c_master_bus_config_t bus_cfg = {][I2C master bus]].
+- ADC: battery voltage via [[file:~/college/y3s2/embedded-prj/main/hal_board.c::float hal_battery_volts(void)][hal_battery_volts]] ([[file:~/college/y3s2/embedded-prj/main/hal_board.c::if (adc_oneshot_read(s_adc, ADC_CHANNEL_7, &raw) != ESP_OK)][adc_oneshot_read]]).
+* DONE *External interface.*
+** DONE The device must communicate with an external host (laptop or phone) over USB serial, Bluetooth or WiFi,
+Two links: WiFi/UDP ([[file:~/college/y3s2/embedded-prj/main/rc_link.c::void rc_link_task(void *arg)][rc_link_task]]) and USB serial to the laptop ([[file:~/college/y3s2/embedded-prj/host/app/server.py::class SerialLink][SerialLink]]).
+** DONE using a simple protocol your team designs (binary message format, JSON, etc.).
+Commands are a packed [[file:~/college/y3s2/embedded-prj/main/rc_link.h::} rc_packet_t;][rc_packet_t]] binary datagram guarded by a [[file:~/college/y3s2/embedded-prj/main/rc_link.h::define RC_MAGIC 0x4352u /* 'CR', byte order check */][magic/version]]; telemetry comes back as plain =T ...= text lines ([[file:~/college/y3s2/embedded-prj/host/app/server.py::def parse_telemetry(line):][parse_telemetry]]). Documented in [[file:~/college/y3s2/embedded-prj/docs/rc-link.org][docs/rc-link.org]].
+** DONE The host must be able to display data and send commands (e.g. start, stop, change a setpoint).
+The host serves a web page on port 8000 that displays telemetry and sends [[file:~/college/y3s2/embedded-prj/host/app/server.py::def drive(self, speed, angle_deg):][drive]] / [[file:~/college/y3s2/embedded-prj/host/app/server.py::def stop(self):][stop]] commands.
+** DONE Real-time control must continue correctly whether or not the host is connected
+Control runs off its own timer ISR and never blocks on the host (see Real-time control, above). If remote commands stop arriving, [[file:~/college/y3s2/embedded-prj/components/car_core/safety.c::if (remote_stale)          { v = 0.0f; s->reason = SAFE_STALE_CMD; }][stale-command safety]] ([[file:~/college/y3s2/embedded-prj/components/car_core/car_config.c::.cmd_timeout_s    = 0.5f,][cmd_timeout_s = 0.5 s]]) stops the car on its own.
+** DONE the device should tolerate disconnects and reconnects.
+On a socket error the RC task [[file:~/college/y3s2/embedded-prj/main/rc_link.c::ESP_LOGW(TAG, "recvfrom() errno %d, reopening socket", errno);][reopens the socket]]; the host serial link [[file:~/college/y3s2/embedded-prj/host/app/server.py::# the reader thread notices and reconnects][reconnects by itself]]. The firmware keeps the last peer so telemetry resumes when the host returns.
+* DONE *Evidence of timing.*
+** DONE You must show evidence that your system meets its timing requirements
+The control task raises a scope pin [[file:~/college/y3s2/embedded-prj/main/main.c::gpio_set_level(SCOPE_GPIO, 1);             /* timing evidence: HIGH */][HIGH]] for the duration of each step and drops it [[file:~/college/y3s2/embedded-prj/main/main.c::gpio_set_level(SCOPE_GPIO, 0);             /* timing evidence: LOW */][LOW]], so a logic analyser on [[file:~/college/y3s2/embedded-prj/main/main.c::define SCOPE_GPIO 23 /* Firebeetle "MOSI" pin: high during control (scope) */][SCOPE_GPIO]] measures both the period (100 Hz) and the execution time.
+In software the loop also tracks the worst-case [[file:~/college/y3s2/embedded-prj/main/main.c::uint32_t exec_max_us;     /* longest control step since the last sample */][exec_max_us]] and [[file:~/college/y3s2/embedded-prj/main/main.c::uint32_t period_max_us;   /* longest gap between control steps          */][period_max_us]], reported in every telemetry sample.
