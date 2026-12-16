@@ -1,5 +1,5 @@
 * Embedded Systems Project
 
-Source code for the embedded systems project. This project meets all requirements, and those requirements are documented, with each requirement annotated with the site in the source code where it is satisfied (see [[file:docs/requirements.org][docs/requirements.org]]). For information on the architecture, see [[file:docs/architecture.org][docs/architecture.org]].
+Source code for the embedded systems project. This project meets all requirements, and those requirements are documented, with each requirement annotated with the site in the source code where it is satisfied (see [[file:docs/requirements.md][docs/requirements.md]]). For information on the architecture, see [[file:docs/architecture.org][docs/architecture.org]].
 
 For instructions on the development environment and building, see [[file:CONTRIBUTING.org][CONTRIBUTING.org]].
