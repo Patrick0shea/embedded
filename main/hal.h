@@ -4,7 +4,7 @@
  * The firmware (main.c) talks to the car only through these functions;
  * hal_board.c implements them for the FireBeetle ESP32 wired into the car's
  * shield (H-bridge PWM, HC-SR04 with an echo ISR, MPU6050 or QMI8658C gyro
- * over I2C, SG90 pan servo, bumper switches). Wiring: docs/hardware.org.
+ * over I2C, SG90 pan servo). Wiring: docs/hardware.org.
  *
  * Units at this boundary are those of the real devices: PWM duty, deg/s
  * from the gyro, microsecond echo-edge time stamps, servo degrees.
@@ -40,16 +40,6 @@ float hal_gyro_yaw_dps(void);
 /* ---- pan servo ------------------------------------------------------------- */
 /* Command the ultrasonic pan servo, degrees, + = left, limited to +/-90. */
 void hal_pan_set_deg(float deg);
-
-/* ---- bumper ---------------------------------------------------------------- */
-#define HAL_BUMPER_LEFT  0x1
-#define HAL_BUMPER_RIGHT 0x2
-
-/* Called in interrupt context when a bumper switch closes. */
-typedef void (*hal_bumper_isr_t)(void *arg);
-
-void    hal_bumper_init(hal_bumper_isr_t isr, void *arg);
-uint8_t hal_bumper_read(void);   /* HAL_BUMPER_* bit-mask */
 
 /* ---- diagnostics -------------------------------------------------------- */
 /* Battery pack voltage (V), from the shield's divider on the old UNO A3;
