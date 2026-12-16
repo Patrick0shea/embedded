@@ -92,8 +92,8 @@ that can block or burst on CORE_1. Tasks are created with
 | =host=      |   10 | CORE_1 (APP_CPU) | console command parsing               |
 | =telemetry= |    5 | CORE_1 (APP_CPU) | status printing (may block on UART)   |
 
-=core_id= is =0= for PRO_CPU and =1= for APP_CPU. The control-tick, echo and
-bumper ISRs are registered from =app_main= (which runs on CORE_0), so they
+=core_id= is =0= for PRO_CPU and =1= for APP_CPU. The control-tick and echo
+ISRs are registered from =app_main= (which runs on CORE_0), so they
 fire on CORE_0 next to the control task that consumes them.
 
 *The gotcha:* the WiFi driver and the lwIP TCP/IP task default to CORE_0.
