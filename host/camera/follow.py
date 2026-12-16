@@ -35,7 +35,7 @@ except ImportError:
     serial = None
 
 CMD_HZ = 10.0                          # commands per second (car stops after 0.5 s without)
-TELEMETRY = re.compile(r"free=([\d.]+).*?\s(ok|governed|EBRAKE|stale|BUMPER|calib)\s")
+TELEMETRY = re.compile(r"free=([\d.]+).*?\s(ok|governed|EBRAKE|stale|calib)\s")
 
 
 # ---------------------------------------------------------------------------

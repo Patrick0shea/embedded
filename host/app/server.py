@@ -69,7 +69,7 @@ HOLD_TIMEOUT_S = 0.35    # manual drive: page re-sends while a button is held
 TARGET_MAX_AGE_S = 0.5   # older detections count as "target lost"
 ECHO = re.compile(r"^(drive|stop|square|straight|go)\b")   # firmware echoes typed commands
 JOINED = re.compile(r"joined (\S+), ip ([\d.]+), listening udp/(\d+)")   # rc_link.c log
-REASONS = {"ok", "governed", "EBRAKE", "stale", "BUMPER", "calib"}
+REASONS = {"ok", "governed", "EBRAKE", "stale", "calib"}
 # Commands the page may send as-is (the firmware's own command language).
 MISSION = re.compile(r"^(stop|square \d+(\.\d+)?( \d+(\.\d+)?)?|"
                      r"straight \d+(\.\d+)? \d+(\.\d+)?|go \d+(\.\d+)?)$")
