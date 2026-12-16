@@ -17,6 +17,7 @@
  */
 #pragma once
 
+#include <stddef.h>
 #include <stdint.h>
 
 #include "freertos/FreeRTOS.h"  // IWYU pragma: keep  (must precede queue.h)
@@ -67,3 +68,8 @@ _Static_assert(sizeof(rc_packet_t) == 29, "rc_packet_t must be 29 packed bytes")
  * into `command_q`. Intended as the body of a task pinned to CORE_1; `arg`
  * is the QueueHandle_t of the command queue. */
 void rc_link_task(void *arg);
+
+/* Send `buf` to whoever last sent us a valid packet (the laptop), so status
+ * reaches it without the USB cable. Never blocks; a no-op until the first
+ * packet arrives. Safe to call from another task. */
+void rc_link_send(const char *buf, size_t len);
