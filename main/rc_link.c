@@ -15,6 +15,14 @@
 
 static const char *TAG = "rc";
 
+/* The rc task writes these and the telemetry task reads them. s_peer is a
+ * struct, so copying it is not atomic: guard it. On ESP-IDF a critical
+ * section takes a spinlock (portMUX_TYPE), so it also holds off the other
+ * core, not just interrupts on this one. */
+static portMUX_TYPE       s_peer_lock = portMUX_INITIALIZER_UNLOCKED;
+static struct sockaddr_in s_peer;          /* last sender; sin_port 0 = none */
+static int                s_sock = -1;
+
 /* ---- WiFi bring-up ------------------------------------------------------- */
 
 /* Keep trying to (re)associate: the link is best-effort, the car just stops
@@ -104,6 +112,7 @@ void rc_link_task(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(500));   /* retry; stack may not be up yet */
                 continue;
             }
+            s_sock = sock;
         }
 
         rc_packet_t p;
@@ -113,6 +122,7 @@ void rc_link_task(void *arg)
                                (struct sockaddr *)&src, &src_len);
         if (n < 0) {
             ESP_LOGW(TAG, "recvfrom() errno %d, reopening socket", errno);
+            s_sock = -1;
             close(sock);
             sock = -1;
             continue;
@@ -126,6 +136,10 @@ void rc_link_task(void *arg)
             continue;
         last_seq = p.seq;
 
+        taskENTER_CRITICAL(&s_peer_lock);
+        s_peer = src;                       /* telemetry goes back here */
+        taskEXIT_CRITICAL(&s_peer_lock);
+
         const nav_cmd_t cmd = {
             .type      = (nav_cmd_type_t)p.type,
             .mode      = (heading_mode_t)p.mode,
@@ -138,4 +152,18 @@ void rc_link_task(void *arg)
         /* Never block the link on a full queue: drop and rely on the stream. */
         xQueueSend(command_q, &cmd, 0);
     }
+}
+
+void rc_link_send(const char *buf, size_t len)
+{
+    taskENTER_CRITICAL(&s_peer_lock);
+    const struct sockaddr_in peer = s_peer;
+    taskEXIT_CRITICAL(&s_peer_lock);
+
+    const int sock = s_sock;
+    if (sock < 0 || peer.sin_port == 0)
+        return;                             /* nobody has sent to us yet */
+    /* lwIP lets one task send while another blocks in recvfrom() on the
+     * same socket. MSG_DONTWAIT: drop the line rather than wait. */
+    sendto(sock, buf, len, MSG_DONTWAIT, (const struct sockaddr *)&peer, sizeof peer);
 }

@@ -22,6 +22,10 @@ The link is loss-tolerant: we just stream the current set-point at a fixed
 rate. If this program stops, the car's stale-command safety (cmd_timeout_s)
 stops it on its own within ~0.5 s.
 
+The car sends its telemetry back to whoever last drove it (rc_link_send),
+as plain text: a "T ..." status line at 5 Hz and a "CPU" table every 5 s.
+The latest status line is shown above the set-point; CPU tables scroll.
+
 Usage:
     ./rc_sender.py <car-ip> [--port 5005] [--rate 20]
 
@@ -35,6 +39,7 @@ Keys (streamed continuously, so holding a direction keeps driving):
 """
 import argparse
 import select
+import shutil
 import socket
 import struct
 import sys
@@ -67,6 +72,7 @@ STEER_STEP = 10.0
 class Sender:
     def __init__(self, host, port):
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock.setblocking(False)  # telemetry is polled, never waited for
         self.dst = (host, port)
         self.seq = 0
 
@@ -79,6 +85,16 @@ class Sender:
             float(speed), float(heading_deg), float(value),
         )
         self.sock.sendto(pkt, self.dst)
+
+    def receive(self):
+        """Return the telemetry datagrams that have arrived, as text."""
+        out = []
+        while True:
+            try:
+                data, _ = self.sock.recvfrom(2048)
+            except (BlockingIOError, ConnectionRefusedError):
+                return out
+            out.append(data.decode(errors="replace").rstrip())
 
 
 def clamp(v, lo, hi):
@@ -106,6 +122,8 @@ def run(host, port, rate):
 
     print(f"streaming to {host}:{port} at {rate} Hz. "
           "w/s speed, a/d steer, x straighten, space stop, g go, q quit.")
+    print()  # the car's status line; the set-point line goes under it
+    car, car_t = "", 0.0
 
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd)
@@ -135,9 +153,22 @@ def run(host, port, rate):
 
             # stream the current set-point (relative heading = steering offset)
             sender.send(drive_mode, HEADING_REL, speed, heading)
+
+            for msg in sender.receive():
+                if msg.startswith("T "):
+                    car, car_t = msg, time.monotonic()
+                else:  # CPU table: print it above the two live lines
+                    sys.stdout.write("\r\033[K\033[F\033[K" + msg + "\n\n")
+            if time.monotonic() - car_t > 1.0:
+                car = "no telemetry (car not on Wi-Fi, or a firewall blocking UDP?)"
+
+            # \033[F: cursor up a line, \033[K: clear to end of line. Trim the
+            # status to the terminal width: a wrapped line breaks the redraw.
+            width = shutil.get_terminal_size().columns - 1
             sys.stdout.write(
-                f"\rspeed {speed:+.2f} m/s  steer {heading:+5.0f} deg  "
-                f"mode {'GO' if drive_mode == NAV_CMD_DRIVE_UNTIL_BLOCKED else 'drive'}   ")
+                f"\r\033[F\033[K{car[:width]}\n\033[K"
+                f"speed {speed:+.2f} m/s  steer {heading:+5.0f} deg  "
+                f"mode {'GO' if drive_mode == NAV_CMD_DRIVE_UNTIL_BLOCKED else 'drive'}")
             sys.stdout.flush()
 
             next_t += period

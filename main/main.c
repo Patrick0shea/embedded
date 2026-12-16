@@ -296,14 +296,32 @@ static const char *reason_name(safety_reason_t r)
     return (unsigned)r < sizeof n / sizeof n[0] ? n[r] : "?";
 }
 
+/* Per-task CPU time since boot, as a text table. The percentages are of one
+ * core's time: this is a dual-core chip, so all tasks together (IDLE0 and
+ * IDLE1 included) add up to about 200%. */
+static void print_cpu_load(void)
+{
+    static char buf[1024];   /* static: too big for the task's stack */
+    static const char head[] = "CPU task  run-time(us)  %one-core (since boot)\n";
+
+    memcpy(buf, head, sizeof head - 1);
+    /* No length argument: ~40 bytes a task, about 15 tasks, fits. */
+    vTaskGetRunTimeStats(buf + sizeof head - 1);
+    fputs(buf, stdout);
+    rc_link_send(buf, strlen(buf));
+}
+
 static void telemetry_task(void *arg)
 {
     telemetry_t t;
+    char        line[256];
+    int         samples = 0;
     for (;;) {
         if (xQueueReceive(s_telemetry_q, &t, portMAX_DELAY) != pdTRUE)
             continue;
         const car_status_t *s = &t.st;
-        printf("T t=%.2f mode=%d leg=%d v=%.2f/%.2f est=%.2f yaw=%.1f sp=%.1f "
+        snprintf(line, sizeof line,
+               "T t=%.2f mode=%d leg=%d v=%.2f/%.2f est=%.2f yaw=%.1f sp=%.1f "
                "free=%.2f stop=%.2f %s duty=%+.2f/%+.2f ebrk=%lu lat=%.1fms "
                "exec=%luus per=%luus\n",
                (double)(s->t_us * 1e-6), s->nav_mode, s->leg,
@@ -313,7 +331,11 @@ static void telemetry_task(void *arg)
                (double)s->out.left, (double)s->out.right,
                (unsigned long)s->ebrakes, (double)(s->max_brake_latency_us / 1000.0f),
                (unsigned long)t.exec_max_us, (unsigned long)t.period_max_us);
+        fputs(line, stdout);                       /* USB */
+        rc_link_send(line, strlen(line));          /* Wi-Fi, to the laptop */
 
+        if (++samples % 25 == 0)                   /* 5 Hz samples: every 5 s */
+            print_cpu_load();
     }
 }
 
