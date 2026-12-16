@@ -320,7 +320,7 @@ static void telemetry_task(void *arg)
         if (xQueueReceive(s_telemetry_q, &t, portMAX_DELAY) != pdTRUE)
             continue;
         const car_status_t *s = &t.st;
-        int n = snprintf(line, sizeof line,
+        snprintf(line, sizeof line,
                "T t=%.2f mode=%d leg=%d v=%.2f/%.2f est=%.2f yaw=%.1f sp=%.1f "
                "free=%.2f stop=%.2f %s duty=%+.2f/%+.2f ebrk=%lu lat=%.1fms "
                "exec=%luus per=%luus\n",
@@ -331,11 +331,8 @@ static void telemetry_task(void *arg)
                (double)s->out.left, (double)s->out.right,
                (unsigned long)s->ebrakes, (double)(s->max_brake_latency_us / 1000.0f),
                (unsigned long)t.exec_max_us, (unsigned long)t.period_max_us);
-        if (n >= (int)sizeof line)                 /* snprintf returns the untruncated length */
-            n = sizeof line - 1;
         fputs(line, stdout);                       /* USB */
-        if (n > 0)
-            rc_link_send(line, (size_t)n);         /* Wi-Fi, to the laptop */
+        rc_link_send(line, strlen(line));          /* Wi-Fi, to the laptop */
 
         if (++samples % 25 == 0)                   /* 5 Hz samples: every 5 s */
             print_cpu_load();
