@@ -4,10 +4,8 @@
  * Inputs every control tick: recent ultrasonic echoes (kept as obstacle
  * points in the dead-reckoning frame, so they stay put as the car moves;
  * a point is forgotten when a later beam that covers it sees past it, or
- * after range_memory_s), the estimated speed, the bumper switches and the age of the
- * last remote command. Rules, highest priority first:
- *
- *   bumper       a switch closed -> instant stop, latched until a new command
+ * after range_memory_s), the estimated speed and the age of the last remote
+ * command. Rules, highest priority first:
  *   stale cmd    remote mode and no command for cmd_timeout_s -> stop
  *   e-brake      free distance < d_stop(v) -> brake, latched until stopped
  *                d_stop(v) = v * t_react + d_brake(v) + margin
@@ -40,7 +38,6 @@ typedef struct {
 typedef struct {
     obs_point_t pt[SAFETY_POINTS];
     bool     ebrake;              /* latched emergency brake          */
-    bool     bumped;              /* latched bumper stop              */
     float    free_m;              /* free distance ahead (m)          */
     int64_t  free_t_us;           /* trigger time of the freshest reading
                                      of the limiting obstacle            */
@@ -75,8 +72,4 @@ float safety_safe_speed(const car_config_t *c, float free);
  * speed (0 when stopping) and sets s->reason.
  */
 float safety_update(safety_t *s, const car_config_t *c, const estimator_t *e,
-                    int64_t now_us, uint8_t bumper, float v_request,
-                    bool remote_stale);
-
-/* A fresh command was accepted: release the bumper latch. */
-void  safety_clear_latches(safety_t *s);
+                    int64_t now_us, float v_request, bool remote_stale);

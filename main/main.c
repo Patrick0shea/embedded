@@ -158,8 +158,7 @@ static void control_task(void *arg)
         while (xQueueReceive(s_command_q, &c, 0) == pdTRUE)
             app_on_command(&s_app, &c, now);
 
-        const motor_cmd_t out = app_control_step(&s_app, now, hal_gyro_yaw_dps(),
-                                                 hal_bumper_read());
+        const motor_cmd_t out = app_control_step(&s_app, now, hal_gyro_yaw_dps());
         hal_motor_set(out.left, out.right);
 
         const uint32_t exec = (uint32_t)(esp_timer_get_time() - now);
@@ -292,7 +291,7 @@ static void host_task(void *arg)
 
 static const char *reason_name(safety_reason_t r)
 {
-    static const char *n[] = { "ok", "governed", "EBRAKE", "stale", "BUMPER", "calib" };
+    static const char *n[] = { "ok", "governed", "EBRAKE", "stale", "calib" };
     return (unsigned)r < sizeof n / sizeof n[0] ? n[r] : "?";
 }
 

@@ -48,8 +48,7 @@ typedef struct {
     int64_t   leg_t0;
     int64_t   still_since;   /* for "stopped/settled for a while" checks  */
     float     base_yaw;      /* heading reference shared by mission legs  */
-    bool      done;          /* mission finished (or aborted)            */
-    bool      aborted;
+    bool      done;          /* mission finished                          */
     /* remote */
     int64_t   t_last_cmd;
     uint32_t  last_seq;
@@ -65,10 +64,10 @@ void nav_init(navigator_t *n);
 void nav_command(navigator_t *n, const nav_cmd_t *cmd,
                  const estimator_t *e, int64_t now_us);
 
-/* Update the set-points for this tick. `reason`/`v_allowed` are the safety
- * layer's verdict from the previous tick. */
+/* Update the set-points for this tick. `v_allowed` is the safety layer's
+ * verdict from the previous tick. */
 void nav_step(navigator_t *n, const car_config_t *c, const estimator_t *e,
-              safety_reason_t reason, float v_allowed, int64_t now_us);
+              float v_allowed, int64_t now_us);
 
 /* True when in REMOTE mode and the last command is older than the timeout. */
 bool nav_remote_stale(const navigator_t *n, const car_config_t *c,
