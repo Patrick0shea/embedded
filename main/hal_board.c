@@ -48,8 +48,6 @@ static const char *TAG = "hal_board";
 #define PIN_I2C_SDA       21   /* SDA  -- A4/SDA gyro                        */
 #define PIN_I2C_SCL       22   /* SCL  -- A5/SCL gyro                        */
 #define PIN_BATT_ADC      35   /* A3   <- A3  battery divider (ADC1 ch 7)    */
-#define PIN_BUMPER_L      18   /* SCK  <- left bumper switch to GND          */
-#define PIN_BUMPER_R      19   /* MISO <- right bumper switch to GND         */
 /* Avoid: GPIO 9/10 (Firebeetle D5/D6, wired to the flash chip), 0/2/5/12/15
  * (boot strapping), 1/3 (USB serial console). */
 
@@ -96,8 +94,6 @@ static adc_cali_handle_t s_adc_cali;
 static bool              s_adc_ok, s_adc_cali_ok;
 static hal_echo_isr_t    s_echo_isr;
 static void             *s_echo_arg;
-static hal_bumper_isr_t  s_bump_isr;
-static void             *s_bump_arg;
 static bool              s_isr_service;
 
 /* ====================================================================== */
@@ -360,40 +356,6 @@ void hal_pan_set_deg(float deg)
     const uint32_t duty = (uint32_t)(us / (1e6f / SERVO_HZ) * 65535.0f);
     ledc_set_duty(LEDC_LOW_SPEED_MODE, CH_SERVO, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, CH_SERVO);
-}
-
-/* ====================================================================== */
-/* Bumper                                                                 */
-/* ====================================================================== */
-
-static void IRAM_ATTR bumper_gpio_isr(void *arg)
-{
-    if (s_bump_isr)
-        s_bump_isr(s_bump_arg);
-}
-
-void hal_bumper_init(hal_bumper_isr_t isr, void *arg)
-{
-    s_bump_isr = isr;
-    s_bump_arg = arg;
-    const gpio_config_t sw = {
-        .pin_bit_mask = (1ULL << PIN_BUMPER_L) | (1ULL << PIN_BUMPER_R),
-        .mode = GPIO_MODE_INPUT,
-        .pull_up_en = GPIO_PULLUP_ENABLE,         /* switch closes to GND */
-        .intr_type = GPIO_INTR_NEGEDGE,
-    };
-    ESP_ERROR_CHECK(gpio_config(&sw));
-    isr_service();
-    ESP_ERROR_CHECK(gpio_isr_handler_add(PIN_BUMPER_L, bumper_gpio_isr, NULL));
-    ESP_ERROR_CHECK(gpio_isr_handler_add(PIN_BUMPER_R, bumper_gpio_isr, NULL));
-}
-
-uint8_t hal_bumper_read(void)
-{
-    uint8_t b = 0;
-    if (gpio_get_level(PIN_BUMPER_L) == 0) b |= HAL_BUMPER_LEFT;
-    if (gpio_get_level(PIN_BUMPER_R) == 0) b |= HAL_BUMPER_RIGHT;
-    return b;
 }
 
 /* ====================================================================== */

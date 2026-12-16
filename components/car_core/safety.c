@@ -1,5 +1,5 @@
 /*
- * Emergency braking, speed governor, bumper and stale-command stop.
+ * Emergency braking, speed governor and stale-command stop.
  * See safety.h for the rules.
  */
 #include "safety.h"
@@ -170,14 +170,10 @@ float safety_safe_speed(const car_config_t *c, float free)
 }
 
 float safety_update(safety_t *s, const car_config_t *c, const estimator_t *e,
-                    int64_t now_us, uint8_t bumper, float v_request,
-                    bool remote_stale)
+                    int64_t now_us, float v_request, bool remote_stale)
 {
     s->free_m = free_distance(s, c, e, now_us);
     s->stop_m = safety_stop_distance(c, e->v, s->free_m);
-
-    if (bumper)
-        s->bumped = true;
 
     float v = v_request;
     s->reason = SAFE_OK;
@@ -212,13 +208,7 @@ float safety_update(safety_t *s, const car_config_t *c, const estimator_t *e,
 
     if (s->ebrake && v > 0.0f) { v = 0.0f; s->reason = SAFE_EBRAKE; }
     if (remote_stale)          { v = 0.0f; s->reason = SAFE_STALE_CMD; }
-    if (s->bumped)             { v = 0.0f; s->reason = SAFE_BUMPER; }
 
     s->v_allowed = v;
     return v;
-}
-
-void safety_clear_latches(safety_t *s)
-{
-    s->bumped = false;
 }

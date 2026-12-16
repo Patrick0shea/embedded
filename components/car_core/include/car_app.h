@@ -45,10 +45,9 @@ void app_on_range(car_app_t *a, const range_reading_t *r, int64_t now_us);
 /* A command arrived (from the command queue). */
 void app_on_command(car_app_t *a, const nav_cmd_t *cmd, int64_t now_us);
 
-/* One control period. gyro in deg/s (raw, as the HAL gives it), bumper is
- * the switch bit-mask. Returns the motor duties to apply. */
-motor_cmd_t app_control_step(car_app_t *a, int64_t now_us,
-                             float gyro_dps, uint8_t bumper);
+/* One control period. gyro in deg/s (raw, as the HAL gives it). Returns the
+ * motor duties to apply. */
+motor_cmd_t app_control_step(car_app_t *a, int64_t now_us, float gyro_dps);
 
 /* Latest status snapshot (updated by app_control_step). */
 const car_status_t *app_status(const car_app_t *a);

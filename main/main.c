@@ -7,8 +7,8 @@
  * queues, that logic and the HAL.
  *
  * Tasks (priority high -> low; CORE_0 = realtime, CORE_1 = everything else):
- *   control    20  CORE_0  100 Hz, woken by the control-timer ISR or the
- *                  bumper ISR; heading-hold + safety + navigator, drives motors
+ *   control    20  CORE_0  100 Hz, woken by the control-timer ISR;
+ *                  heading-hold + safety + navigator, drives motors
  *   ranging    18  CORE_0  every 60 ms: trigger the HC-SR04, wait for the echo
  *                  ISR, queue the reading, step the pan servo
  *   rc         10  CORE_1  WiFi/UDP remote link: decodes datagrams from the
@@ -22,7 +22,6 @@
  * Interrupts (all short, IRAM, FromISR APIs only):
  *   control tick   timer alarm      -> task notify bit to control
  *   echo edge      GPIO any-edge    -> pulse width by notify to ranging
- *   bumper         GPIO falling     -> task notify bit to control (instant stop)
  *
  * Queues:
  *   command_q    host -> control          nav_cmd_t       (commands in)
@@ -59,7 +58,7 @@ static const char *TAG = "car";
 
 /* ---- core affinity -------------------------------------------------------
  * CORE_0 (PRO_CPU) is reserved for the realtime loop: the control and
- * ranging tasks, plus the control-tick/echo/bumper ISRs (registered from
+ * ranging tasks, plus the control-tick/echo ISRs (registered from
  * app_main, which runs on CORE_0). Everything that can block or burst -- the
  * WiFi/UDP remote link, console parsing, telemetry printing -- runs on
  * CORE_1 (APP_CPU). The WiFi/lwIP stack is moved to CORE_1 in
@@ -71,7 +70,6 @@ static const char *TAG = "car";
 
 /* control-task notification bits */
 #define NOTIFY_TICK  (1u << 0)
-#define NOTIFY_BUMP  (1u << 1)
 
 /* Control status + timing evidence sent to the telemetry task. */
 typedef struct {
@@ -108,15 +106,6 @@ static void IRAM_ATTR on_echo_edge(int level, int64_t t_us, void *arg)
     portYIELD_FROM_ISR(hp);
 }
 
-/* Bumper switch closed: wake the control task now rather than at the next
- * tick; it reads the switches and brakes. */
-static void IRAM_ATTR on_bumper(void *arg)
-{
-    BaseType_t hp = pdFALSE;
-    xTaskNotifyFromISR(s_control_task, NOTIFY_BUMP, eSetBits, &hp);
-    portYIELD_FROM_ISR(hp);
-}
-
 static bool IRAM_ATTR on_control_tick(gptimer_handle_t timer,
                                       const gptimer_alarm_event_data_t *edata,
                                       void *arg)
@@ -138,9 +127,7 @@ static void control_task(void *arg)
     int64_t  last_start = 0;
 
     for (;;) {
-        uint32_t bits = 0; // notification value
-
-        xTaskNotifyWait(0, UINT32_MAX, &bits, portMAX_DELAY); // block until control_task receives a task notification
+        xTaskNotifyWait(0, UINT32_MAX, NULL, portMAX_DELAY); // block until the next control tick
 
         gpio_set_level(SCOPE_GPIO, 1);             /* timing evidence: HIGH */
         const int64_t now = esp_timer_get_time();
@@ -158,8 +145,7 @@ static void control_task(void *arg)
         while (xQueueReceive(s_command_q, &c, 0) == pdTRUE)
             app_on_command(&s_app, &c, now);
 
-        const motor_cmd_t out = app_control_step(&s_app, now, hal_gyro_yaw_dps(),
-                                                 hal_bumper_read());
+        const motor_cmd_t out = app_control_step(&s_app, now, hal_gyro_yaw_dps());
         hal_motor_set(out.left, out.right);
 
         const uint32_t exec = (uint32_t)(esp_timer_get_time() - now);
@@ -169,7 +155,7 @@ static void control_task(void *arg)
         ticks++;
 
         /* hand a sample to telemetry; never block the control loop */
-        if (++telem_div >= telem_every || (bits & NOTIFY_BUMP)) {
+        if (++telem_div >= telem_every) {
             telem_div = 0;
             const telemetry_t t = {
                 .st = *app_status(&s_app), .exec_max_us = exec_max,
@@ -292,7 +278,7 @@ static void host_task(void *arg)
 
 static const char *reason_name(safety_reason_t r)
 {
-    static const char *n[] = { "ok", "governed", "EBRAKE", "stale", "BUMPER", "calib" };
+    static const char *n[] = { "ok", "governed", "EBRAKE", "stale", "calib" };
     return (unsigned)r < sizeof n / sizeof n[0] ? n[r] : "?";
 }
 
@@ -402,7 +388,6 @@ void app_main(void)
 
     /* ISRs only after the tasks they notify exist */
     hal_ultrasonic_init(on_echo_edge, NULL);
-    hal_bumper_init(on_bumper, NULL);
     start_control_timer();
 
 }

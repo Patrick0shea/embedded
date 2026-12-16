@@ -32,7 +32,6 @@ static void start_mission(navigator_t *n)
     n->leg_started = false;
     n->settling    = false;
     n->done        = false;
-    n->aborted     = false;
     n->base_yaw    = NAN;        /* captured at the first step */
 }
 
@@ -115,18 +114,10 @@ static void next_leg(navigator_t *n, int64_t now_us)
 }
 
 static void mission_step(navigator_t *n, const estimator_t *e,
-                         safety_reason_t reason, float v_allowed,
-                         int64_t now_us)
+                         float v_allowed, int64_t now_us)
 {
     if (isnan(n->base_yaw))
         n->base_yaw = e->yaw;
-
-    if (reason == SAFE_BUMPER) {                 /* hit something: abort */
-        n->aborted = true;
-        n->leg     = n->n_legs;
-        next_leg(n, now_us);
-        return;
-    }
 
     const nav_leg_t *L = &n->legs[n->leg];
     if (!n->leg_started) {
@@ -177,7 +168,7 @@ static void mission_step(navigator_t *n, const estimator_t *e,
 }
 
 void nav_step(navigator_t *n, const car_config_t *c, const estimator_t *e,
-              safety_reason_t reason, float v_allowed, int64_t now_us)
+              float v_allowed, int64_t now_us)
 {
     (void)c;
     switch (n->mode) {
@@ -191,7 +182,7 @@ void nav_step(navigator_t *n, const car_config_t *c, const estimator_t *e,
         /* set-points come from nav_command; nothing to do per tick */
         break;
     case NAV_MISSION:
-        mission_step(n, e, reason, v_allowed, now_us);
+        mission_step(n, e, v_allowed, now_us);
         break;
     }
 }

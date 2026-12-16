@@ -68,7 +68,6 @@ typedef enum {
     SAFE_GOVERNED,      /* speed reduced by the obstacle-distance governor   */
     SAFE_EBRAKE,        /* emergency brake: obstacle inside stopping distance */
     SAFE_STALE_CMD,     /* remote commands stopped arriving                  */
-    SAFE_BUMPER,        /* a bumper switch closed: instant stop              */
     SAFE_CALIBRATING,   /* gyro bias calibration: must stay still            */
 } safety_reason_t;
 

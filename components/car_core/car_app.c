@@ -26,11 +26,9 @@ void app_on_range(car_app_t *a, const range_reading_t *r, int64_t now_us)
 void app_on_command(car_app_t *a, const nav_cmd_t *cmd, int64_t now_us)
 {
     nav_command(&a->nav, cmd, &a->est, now_us);
-    safety_clear_latches(&a->safety);
 }
 
-motor_cmd_t app_control_step(car_app_t *a, int64_t now_us,
-                             float gyro_dps, uint8_t bumper)
+motor_cmd_t app_control_step(car_app_t *a, int64_t now_us, float gyro_dps)
 {
     const car_config_t *c = &a->cfg;
     if (!a->started) {
@@ -58,13 +56,12 @@ motor_cmd_t app_control_step(car_app_t *a, int64_t now_us,
     } else {
         est_gyro_update(&a->est, raw, dt);
 
-        nav_step(&a->nav, c, &a->est, a->safety.reason, a->safety.v_allowed, now_us);
-        const float v = safety_update(&a->safety, c, &a->est, now_us, bumper,
-                                      a->nav.v_sp,
+        nav_step(&a->nav, c, &a->est, a->safety.v_allowed, now_us);
+        const float v = safety_update(&a->safety, c, &a->est, now_us, a->nav.v_sp,
                                       nav_remote_stale(&a->nav, c, now_us));
 
         const safety_reason_t r = a->safety.reason;
-        if (r == SAFE_EBRAKE || r == SAFE_BUMPER || r == SAFE_STALE_CMD) {
+        if (r == SAFE_EBRAKE || r == SAFE_STALE_CMD) {
             out = (motor_cmd_t){ 0.0f, 0.0f };      /* hard brake */
             ctl_init(&a->ctl);
         } else {
